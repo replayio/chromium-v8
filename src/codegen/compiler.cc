@@ -4504,6 +4504,13 @@ MaybeDirectHandle<JSFunction> Compiler::GetWrappedFunction(
   CompilationCacheScript::LookupResult lookup_result =
       compilation_cache->LookupScript(source, script_details, language_mode);
   maybe_result = lookup_result.toplevel_sfi();
+  // Recording keeps the compilation cache while replaying turns it off
+  // (api.cc), and a hit creates no script, so the replay would create one the
+  // recording didn't. Unlike GetSharedFunctionInfoForScriptImpl, which records
+  // what its lookups find, wrapped functions always compile.
+  if (recordreplay::IsRecordingOrReplaying("no-wrapped-function-cache")) {
+    maybe_result = MaybeDirectHandle<SharedFunctionInfo>();
+  }
   if (maybe_result.ToHandle(&result)) {
     is_compiled_scope = result->is_compiled_scope(isolate);
     compile_timer.set_hit_isolate_cache();
