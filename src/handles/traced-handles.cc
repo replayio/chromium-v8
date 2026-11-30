@@ -9,6 +9,7 @@
 #include "include/v8-embedder-heap.h"
 #include "include/v8-internal.h"
 #include "include/v8-traced-handle.h"
+#include "include/v8.h"  // For replay.
 #include "src/base/logging.h"
 #include "src/base/platform/memory.h"
 #include "src/common/globals.h"
@@ -391,6 +392,13 @@ void TracedHandles::ResetYoungDeadNodes(
 bool TracedHandles::SupportsClearingWeakNonLiveWrappers() {
   DCHECK(!is_marking_);
   if (!v8_flags.reclaim_unmodified_wrappers) {
+    return false;
+  }
+  // Replay: the next access creates a dropped wrapper's replacement in the
+  // realm it was reached through, which script can see in its prototype. Which
+  // wrappers a minor GC drops depends on when it runs, and that differs when
+  // replaying, so minor GCs drop none when recording or replaying.
+  if (recordreplay::IsRecordingOrReplaying()) {
     return false;
   }
   if (!isolate_->heap()->GetEmbedderRootsHandler()) {
