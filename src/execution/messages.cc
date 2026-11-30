@@ -78,6 +78,107 @@ void MessageHandler::DefaultMessageReport(Isolate* isolate,
 
 extern Handle<Object>* gCurrentException;
 extern "C" uint64_t V8RecordReplayNewBookmark();
+extern bool RecordReplayHasRegisteredScript(Tagged<Script> script);
+
+// The exception whose message is making a bookmark, while it does.
+static DirectHandle<Object>* gRecordReplayBookmarkException;
+
+static v8::Local<v8::Object> RecordReplayBookmarkFrame(
+    Isolate* isolate, v8::Local<v8::Context> context,
+    DirectHandle<CallSiteInfo> info, DirectHandle<Script> script) {
+  v8::Isolate* v8_isolate = reinterpret_cast<v8::Isolate*>(isolate);
+  v8::Local<v8::Object> frame = v8::Object::New(v8_isolate);
+  auto set = [&](const char* name, v8::Local<v8::Value> value) {
+    frame
+        ->CreateDataProperty(
+            context, v8::String::NewFromUtf8(v8_isolate, name).ToLocalChecked(),
+            value)
+        .Check();
+  };
+  auto set_int = [&](const char* name, int value) {
+    set(name, v8::Integer::New(v8_isolate, value));
+  };
+
+  // Names and positions are computed the way the inspector computes them for
+  // its call frames.
+  DirectHandle<JSFunction> function(Cast<JSFunction>(info->function()),
+                                    isolate);
+  set("functionName",
+      Utils::ToLocal(JSFunction::GetDebugName(isolate, function)));
+  set_int("scriptId", script->id());
+  v8::debug::Location location =
+      ToApiHandle<debug::Script>(script)->GetSourceLocation(
+          CallSiteInfo::GetSourcePosition(info));
+  set_int("lineNumber", location.GetLineNumber());
+  set_int("columnNumber", location.GetColumnNumber());
+  int function_start = function->shared()->StartPosition();
+  set_int("functionLineNumber", Script::GetLineNumber(script, function_start));
+  set_int("functionColumnNumber",
+          Script::GetColumnNumber(script, function_start));
+  return frame;
+}
+
+// Describes the frames V8 captured for the exception whose message is making
+// a bookmark, so the replay can give the bookmark a stack without walking the
+// stack again. These are where the exception was created, which is not where
+// it was thrown or reported when the two differ, and Error.stackTraceLimit
+// caps them. The frames the inspector would leave out of its call frames are
+// left out here too. Returns false when there are no such frames, as for a
+// thrown non-error.
+extern "C" bool V8RecordReplayBookmarkExceptionFrames(
+    v8::Local<v8::Array>* frames) {
+  CHECK(IsMainThread());
+  if (!gRecordReplayBookmarkException ||
+      !IsJSReceiver(**gRecordReplayBookmarkException)) {
+    return false;
+  }
+  Isolate* isolate = Isolate::Current();
+  ErrorUtils::StackPropertyLookupResult lookup =
+      ErrorUtils::GetErrorStackProperty(
+          isolate, Cast<JSReceiver>(*gRecordReplayBookmarkException));
+  Handle<FixedArray> raw_data;
+  if (IsFixedArray(*lookup.error_stack)) {
+    raw_data = Cast<FixedArray>(lookup.error_stack);
+  } else if (IsErrorStackData(*lookup.error_stack) &&
+             Cast<ErrorStackData>(lookup.error_stack)
+                 ->HasRawDataForCallSiteInfos()) {
+    raw_data = handle(Cast<ErrorStackData>(lookup.error_stack)
+                          ->raw_data_for_call_site_infos(),
+                      isolate);
+  } else {
+    return false;
+  }
+
+  // Expanding deferred frames rewrites the array in place, and the error's
+  // own array has to stay as the recording left it.
+  Handle<FixedArray> expanded = CallSiteInfo::ExpandDeferredFrames(
+      isolate, isolate->factory()->CopyFixedArray(raw_data));
+
+  v8::Isolate* v8_isolate = reinterpret_cast<v8::Isolate*>(isolate);
+  v8::Local<v8::Context> context = v8_isolate->GetCurrentContext();
+  v8::Local<v8::Array> result = v8::Array::New(v8_isolate);
+  uint32_t count = 0;
+  int frame_count = expanded->ulength().value() / CallSiteInfo::Fields::kCount;
+  for (int i = 0; i < frame_count; ++i) {
+    DirectHandle<CallSiteInfo> info =
+        CallSiteInfo::ConstructFromRawData(isolate, expanded, i);
+    DirectHandle<Script> script;
+    if (info->IsAsync() || !info->IsUserJavaScript() ||
+        !CallSiteInfo::GetScript(isolate, info).ToHandle(&script) ||
+        !RecordReplayHasRegisteredScript(*script)) {
+      continue;
+    }
+    result
+        ->Set(context, count++,
+              RecordReplayBookmarkFrame(isolate, context, info, script))
+        .Check();
+  }
+  if (!count) {
+    return false;
+  }
+  *frames = result;
+  return true;
+}
 
 Handle<JSMessageObject> MessageHandler::MakeMessageObject(
     Isolate* isolate, MessageTemplate message, const MessageLocation* location,
@@ -115,7 +216,13 @@ Handle<JSMessageObject> MessageHandler::MakeMessageObject(
       pending_message = Handle<Object>(isolate->pending_message(), isolate);
       isolate->clear_pending_message();
     }
+    // A message reporting an exception, whether thrown now or reported later
+    // (such as an unhandled rejection), has the exception as its argument.
+    if (message == MessageTemplate::kUncaughtException) {
+      gRecordReplayBookmarkException = &argument;
+    }
     record_replay_bookmark = (int)V8RecordReplayNewBookmark();
+    gRecordReplayBookmarkException = nullptr;
     gCurrentException = nullptr;
     CHECK(!isolate->has_exception());
     if (!exception.is_null()) {
