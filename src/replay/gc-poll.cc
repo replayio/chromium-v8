@@ -63,7 +63,7 @@ void ReplayGCPoll::Poll(i::Isolate* isolate) {
   for (ReplayGCPollParticipant* participant : data->gc_poll_participants()) {
     if (participant->IsActive()) participants.push_back(participant);
   }
-  bool releases_active = data->has_tracked_gc_releases();
+  bool releases_active = data->has_gc_releases();
   if (!v8_active && participants.empty() && !releases_active) return;
   if (!AreEventsAvailable()) return;
   data->set_is_gc_polling(true);
@@ -169,13 +169,16 @@ void UntrackReplayGCRelease(Isolate* isolate, int id) {
       reinterpret_cast<i::Isolate*>(isolate)->replay_data();
   // Gone once the heap's tear down has started, along with the releases.
   if (!data) return;
+  // Which polls record anything depends on whether releases are left.
+  recordreplay::Assert("UntrackReplayGCRelease %d", id);
   data->gc_releases().erase(id);
 }
 
 void ClearReplayGCReleases(Isolate* isolate) {
+  if (!recordreplay::IsRecordingOrReplaying()) return;
+  // Also when nothing was tracked yet, so that nothing is afterwards.
   ReplayIsolateData* data =
-      reinterpret_cast<i::Isolate*>(isolate)->replay_data();
-  if (!data) return;
+      reinterpret_cast<i::Isolate*>(isolate)->EnsureReplayData();
   data->set_gc_releases_cleared();
   data->gc_releases().clear();
   base::MutexGuard lock(&data->collected_gc_releases_mutex());
@@ -187,7 +190,7 @@ void PollReplayGCReleases(Isolate* v8_isolate) {
   ReplayIsolateData* data = isolate->replay_data();
   // Unlike the GC poll, this runs inside script too, but not while a poll
   // runs: a release which reaches it leaves what it collected to the next one.
-  if (!data || data->is_gc_polling() || !data->has_tracked_gc_releases() ||
+  if (!data || data->is_gc_polling() || !data->has_gc_releases() ||
       !AreEventsAvailable()) {
     return;
   }
