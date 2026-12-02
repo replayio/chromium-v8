@@ -44,6 +44,7 @@ class V8_EXPORT EmbedderRootsHandler {
    * Similar to |ResetRoot()|, but opportunistic. The function is called in
    * parallel for different handles and as such must be thread-safe. In case,
    * |false| is returned, |ResetRoot()| will be recalled for the same handle.
+   * It is not called for the references |ResetRoot()| is not called for.
    */
   virtual bool TryResetRoot(const v8::TracedReference<v8::Value>& handle) {
     return false;

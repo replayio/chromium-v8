@@ -82,8 +82,8 @@ class TracedReferenceBase : public api_internal::IndirectHandleBase {
    * |IsDroppable::keep_creation_context|, had its object dropped by a minor
    * GC. The reference then holds the object's creation context, which
    * |GetDroppedObjectCreationContext()| returns, until it is reset or
-   * reassigned. |BasicTracedReference<T>::Get()| must not be used on a dropped
-   * reference.
+   * reassigned, and a copy of it holds the context too.
+   * |BasicTracedReference<T>::Get()| must not be used on a dropped reference.
    */
   V8_INLINE bool IsDropped() const {
     if (IsEmpty()) return false;
@@ -154,7 +154,13 @@ class BasicTracedReference : public TracedReferenceBase {
   /**
    * Construct a Local<T> from this handle.
    */
-  Local<T> Get(Isolate* isolate) const { return Local<T>::New(isolate, *this); }
+  Local<T> Get(Isolate* isolate) const {
+#ifdef V8_ENABLE_CHECKS
+    // A dropped reference holds a context, not a T.
+    this->CheckValue();
+#endif  // V8_ENABLE_CHECKS
+    return Local<T>::New(isolate, *this);
+  }
 
   template <class S>
   V8_INLINE BasicTracedReference<S>& As() const {
@@ -325,6 +331,12 @@ class TracedReference : public BasicTracedReference<T> {
   template <class S>
   V8_INLINE void Reset(Isolate* isolate, const Local<S>& other, IsDroppable);
 
+  template <class S>
+  V8_INLINE TracedReference<S>& As() const {
+    return reinterpret_cast<TracedReference<S>&>(
+        const_cast<TracedReference<T>&>(*this));
+  }
+
  private:
   static constexpr internal::TracedReferenceHandling DroppableHandling(
       IsDroppable droppable) {
@@ -332,13 +344,6 @@ class TracedReference : public BasicTracedReference<T> {
                ? internal::TracedReferenceHandling::
                      kDroppableKeepingCreationContext
                : internal::TracedReferenceHandling::kDroppable;
-  }
-
- public:
-  template <class S>
-  V8_INLINE TracedReference<S>& As() const {
-    return reinterpret_cast<TracedReference<S>&>(
-        const_cast<TracedReference<T>&>(*this));
   }
 };
 
