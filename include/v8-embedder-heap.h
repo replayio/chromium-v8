@@ -34,8 +34,9 @@ class V8_EXPORT EmbedderRootsHandler {
    * for retaining the object. It is up to the embedder to find the original
    * handle via the object or class id.
    *
-   * A droppable reference whose object has a creation context is not reset,
-   * but keeps that context instead (see |TracedReferenceBase::IsDropped()|).
+   * Not called for references made droppable with
+   * |TracedReference::IsDroppable::keep_creation_context| whose object has a
+   * creation context (see |TracedReferenceBase::IsDropped()|).
    */
   virtual void ResetRoot(const v8::TracedReference<v8::Value>& handle) = 0;
 

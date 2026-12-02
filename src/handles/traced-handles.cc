@@ -29,6 +29,10 @@ TracedNode::TracedNode(IndexType index, IndexType next_free_index)
     : next_free_index_(next_free_index), index_(index) {
   // TracedNode size should stay within 2 words.
   static_assert(sizeof(TracedNode) <= (2 * kSystemPointerSize));
+  // TracedReferenceBase::IsDropped() reads the flags.
+  static_assert(offsetof(TracedNode, flags_) ==
+                Internals::kTracedNodeFlagsOffset);
+  static_assert(IsDropped::kMask == Internals::kTracedNodeIsDroppedMask);
   DCHECK(!is_in_use());
   DCHECK(!is_in_young_list());
   DCHECK(!is_weak());
@@ -36,10 +40,6 @@ TracedNode::TracedNode(IndexType index, IndexType next_free_index)
   DCHECK(!has_old_host());
   DCHECK(!is_droppable());
 }
-
-static_assert(TracedNode::FlagsOffset() == Internals::kTracedNodeFlagsOffset);
-static_assert(TracedNode::IsDropped::kMask ==
-              Internals::kTracedNodeIsDroppedMask);
 
 void TracedNode::Release(Address zap_value) {
   DCHECK(is_in_use());
@@ -549,13 +549,17 @@ void TracedHandles::ComputeWeaknessForYoungObjects() {
 
 namespace {
 
-// Instead of releasing the node of a dropped object, points it at the object's
+// For a reference made droppable with IsDroppable::keep_creation_context,
+// instead of releasing the node of a dropped object, points it at the object's
 // creation context, so that the embedder can create a replacement in the same
 // context. The context outlives the object, as it would have if the object had
 // not been dropped. This runs outside major marking (see
 // SupportsClearingWeakNonLiveWrappers()), and the context is old, so the node
-// needs no barrier and leaves the young list.
+// needs no barrier, and UpdateListOfYoungNodes() takes it off the young list.
 bool KeepCreationContext(TracedNode* node) {
+  if (!node->keeps_creation_context()) {
+    return false;
+  }
   std::optional<Tagged<NativeContext>> context =
       Cast<JSReceiver>(node->object())->GetCreationContext();
   if (!context.has_value()) {

@@ -76,6 +76,10 @@ class TracedNode final {
   bool is_dropped() const { return IsDropped::decode(flags_); }
   void set_dropped(bool v) { flags_ = IsDropped::update(flags_, v); }
 
+  bool keeps_creation_context() const {
+    return KeepsCreationContext::decode(flags_);
+  }
+
   template <AccessMode access_mode = AccessMode::NON_ATOMIC>
   void set_raw_object(Address value) {
     if constexpr (access_mode == AccessMode::NON_ATOMIC) {
@@ -93,10 +97,9 @@ class TracedNode final {
                                    bool needs_young_bit_update,
                                    bool needs_black_allocation,
                                    bool has_old_host, bool is_droppable,
-                                   bool is_dropped = false);
+                                   bool keeps_creation_context,
+                                   bool is_dropped);
   void Release(Address zap_value);
-
-  static constexpr int FlagsOffset() { return offsetof(TracedNode, flags_); }
 
  private:
   using IsInUse = base::BitField8<bool, 0, 1>;
@@ -105,10 +108,9 @@ class TracedNode final {
   using IsDroppable = IsWeak::Next<bool, 1>;
   using HasOldHost = IsDroppable::Next<bool, 1>;
 
- public:
   using IsDropped = HasOldHost::Next<bool, 1>;
+  using KeepsCreationContext = IsDropped::Next<bool, 1>;
 
- private:
   Address object_ = kNullAddress;
   // When a node is not in use, this index is used to build the free list.
   IndexType next_free_index_;

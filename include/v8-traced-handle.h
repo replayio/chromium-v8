@@ -34,7 +34,8 @@ enum class TracedReferenceStoreMode {
 
 enum class TracedReferenceHandling {
   kDefault,  // See EmbedderRootsHandler::IsRoot().
-  kDroppable
+  kDroppable,
+  kDroppableKeepingCreationContext
 };
 
 V8_EXPORT Address* GlobalizeTracedReference(
@@ -77,10 +78,12 @@ class TracedReferenceBase : public api_internal::IndirectHandleBase {
   bool IsEmptyThreadSafe() const { return GetSlotThreadSafe() == nullptr; }
 
   /**
-   * Returns true if this droppable reference's object was dropped by a minor
+   * Returns true if this reference, made droppable with
+   * |IsDroppable::keep_creation_context|, had its object dropped by a minor
    * GC. The reference then holds the object's creation context, which
    * |GetDroppedObjectCreationContext()| returns, until it is reset or
-   * reassigned. |Get()| must not be used on a dropped reference.
+   * reassigned. |BasicTracedReference<T>::Get()| must not be used on a dropped
+   * reference.
    */
   V8_INLINE bool IsDropped() const {
     if (IsEmpty()) return false;
@@ -189,7 +192,14 @@ class BasicTracedReference : public TracedReferenceBase {
 template <typename T>
 class TracedReference : public BasicTracedReference<T> {
  public:
-  struct IsDroppable {};
+  struct IsDroppable {
+    /**
+     * When a minor GC reclaims the pointee, keep the reference, holding the
+     * pointee's creation context instead, rather than asking the embedder to
+     * reset it. See |TracedReferenceBase::IsDropped()|.
+     */
+    bool keep_creation_context = false;
+  };
 
   using BasicTracedReference<T>::Reset;
 
@@ -221,14 +231,13 @@ class TracedReference : public BasicTracedReference<T> {
   /**
    * Construct a droppable TracedReference from a Local. Droppable means that V8
    * is free to reclaim the pointee if it is unmodified and otherwise
-   * unreachable. A minor GC that reclaims it keeps the reference, which then
-   * holds the pointee's creation context instead, see |IsDropped()|.
+   * unreachable.
    *
    * When the Local is non-empty, a new storage cell is created
    * pointing to the same object.
    */
   template <class S>
-  TracedReference(Isolate* isolate, Local<S> that, IsDroppable)
+  TracedReference(Isolate* isolate, Local<S> that, IsDroppable droppable)
       : BasicTracedReference<T>() {
     static_assert(std::is_base_of_v<T, S>, "type check");
     if (V8_UNLIKELY(that.IsEmpty())) {
@@ -238,7 +247,7 @@ class TracedReference : public BasicTracedReference<T> {
         this->NewFromNonEmptyValue(
             isolate, *that, &this->slot(),
             internal::TracedReferenceStoreMode::kInitializingStore,
-            internal::TracedReferenceHandling::kDroppable),
+            DroppableHandling(droppable)),
         std::memory_order_release);
   }
 
@@ -316,6 +325,16 @@ class TracedReference : public BasicTracedReference<T> {
   template <class S>
   V8_INLINE void Reset(Isolate* isolate, const Local<S>& other, IsDroppable);
 
+ private:
+  static constexpr internal::TracedReferenceHandling DroppableHandling(
+      IsDroppable droppable) {
+    return droppable.keep_creation_context
+               ? internal::TracedReferenceHandling::
+                     kDroppableKeepingCreationContext
+               : internal::TracedReferenceHandling::kDroppable;
+  }
+
+ public:
   template <class S>
   V8_INLINE TracedReference<S>& As() const {
     return reinterpret_cast<TracedReference<S>&>(
@@ -397,7 +416,7 @@ void TracedReference<T>::Reset(Isolate* isolate, const Local<S>& other) {
 template <class T>
 template <class S>
 void TracedReference<T>::Reset(Isolate* isolate, const Local<S>& other,
-                               IsDroppable) {
+                               IsDroppable droppable) {
   static_assert(std::is_base_of_v<T, S>, "type check");
   this->Reset();
   if (V8_UNLIKELY(other.IsEmpty())) {
@@ -407,7 +426,7 @@ void TracedReference<T>::Reset(Isolate* isolate, const Local<S>& other,
       this->NewFromNonEmptyValue(
           isolate, *other, &this->slot(),
           internal::TracedReferenceStoreMode::kAssigningStore,
-          internal::TracedReferenceHandling::kDroppable),
+          DroppableHandling(droppable)),
       std::memory_order_release);
 }
 
