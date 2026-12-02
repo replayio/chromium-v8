@@ -588,6 +588,7 @@ transitioning javascript builtin DataViewPrototypeGetBigInt64(
 
 extern macro ToNumber(Context, JSAny): Number;
 extern macro TruncateFloat64ToWord32(float64): uint32;
+extern macro RecordReplayCanonicalizeNaN(float64): float64;
 
 extern macro DataViewBuiltinsAssembler::StoreWord8(RawPtr, uintptr, uint32):
     void;
@@ -819,8 +820,9 @@ transitioning macro DataViewSet(
             buffer, bufferIndex, TruncateFloat64ToWord32(doubleValue),
             littleEndian);
       } else if constexpr (kind == ElementsKind::FLOAT16_ELEMENTS) {
+        // See RecordReplayCanonicalizeNaN in src/replay/replayio.h.
         const floatValue: float16_raw_bits =
-            TruncateFloat64ToFloat16(doubleValue);
+            TruncateFloat64ToFloat16(RecordReplayCanonicalizeNaN(doubleValue));
         StoreDataView16(
             buffer, bufferIndex, BitcastFloat16ToUint32(floatValue),
             littleEndian);
@@ -831,13 +833,15 @@ transitioning macro DataViewSet(
             buffer, bufferIndex, TruncateFloat64ToWord32(doubleValue),
             littleEndian);
       } else if constexpr (kind == ElementsKind::FLOAT32_ELEMENTS) {
-        const floatValue: float32 = TruncateFloat64ToFloat32(doubleValue);
+        const floatValue: float32 =
+            TruncateFloat64ToFloat32(RecordReplayCanonicalizeNaN(doubleValue));
         StoreDataView32(
             buffer, bufferIndex, BitcastFloat32ToInt32(floatValue),
             littleEndian);
       } else if constexpr (kind == ElementsKind::FLOAT64_ELEMENTS) {
-        const lowWord: uint32 = Float64ExtractLowWord32(doubleValue);
-        const highWord: uint32 = Float64ExtractHighWord32(doubleValue);
+        const floatValue: float64 = RecordReplayCanonicalizeNaN(doubleValue);
+        const lowWord: uint32 = Float64ExtractLowWord32(floatValue);
+        const highWord: uint32 = Float64ExtractHighWord32(floatValue);
         StoreDataView64(buffer, bufferIndex, lowWord, highWord, littleEndian);
       }
     }
