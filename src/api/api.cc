@@ -12412,9 +12412,11 @@ EmbedderStateScope::EmbedderStateScope(Isolate* v8_isolate,
 EmbedderStateScope::~EmbedderStateScope() = default;
 
 void TracedReferenceBase::CheckValue() const {
-#ifdef V8_HOST_ARCH_64_BIT
   if (IsEmpty()) return;
 
+  Utils::ApiCheck(!IsDropped(), "v8::BasicTracedReference::Get",
+                  "The reference's object was dropped");
+#ifdef V8_HOST_ARCH_64_BIT
   CHECK_NE(internal::kGlobalHandleZapValue,
            *reinterpret_cast<uint64_t*>(slot()));
 #endif  // V8_HOST_ARCH_64_BIT

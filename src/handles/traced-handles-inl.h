@@ -98,21 +98,26 @@ bool TracedHandles::NeedsToBeRemembered(
 FullObjectSlot TracedNode::Publish(Tagged<Object> object,
                                    bool needs_young_bit_update,
                                    bool needs_black_allocation,
-                                   bool has_old_host, bool is_droppable_value) {
+                                   bool has_old_host, bool is_droppable_value,
+                                   bool keeps_creation_context_value,
+                                   bool is_dropped_value) {
   DCHECK(IsMetadataCleared());
 
   flags_ = needs_young_bit_update << IsInYoungList::kShift |
            has_old_host << HasOldHost::kShift |
-           is_droppable_value << IsDroppable::kShift | 1 << IsInUse::kShift;
+           is_droppable_value << IsDroppable::kShift |
+           keeps_creation_context_value << KeepsCreationContext::kShift |
+           is_dropped_value << IsDropped::kShift | 1 << IsInUse::kShift;
   if (needs_black_allocation) set_markbit();
   reinterpret_cast<std::atomic<Address>*>(&object_)->store(
       object.ptr(), std::memory_order_release);
   return FullObjectSlot(&object_);
 }
 
-FullObjectSlot TracedHandles::Create(
-    Address value, Address* slot, TracedReferenceStoreMode store_mode,
-    TracedReferenceHandling reference_handling) {
+FullObjectSlot TracedHandles::Create(Address value, Address* slot,
+                                     TracedReferenceStoreMode store_mode,
+                                     TracedReferenceHandling reference_handling,
+                                     bool is_dropped) {
   DCHECK_NOT_NULL(slot);
   Tagged<Object> object(value);
   auto [block, node] = AllocateNode();
@@ -120,11 +125,15 @@ FullObjectSlot TracedHandles::Create(
   const bool has_old_host = NeedsToBeRemembered(object, node, slot, store_mode);
   const bool needs_black_allocation =
       is_marking_ && store_mode != TracedReferenceStoreMode::kInitializingStore;
+  const bool keeps_creation_context =
+      reference_handling ==
+      TracedReferenceHandling::kDroppableKeepingCreationContext;
   const bool is_droppable =
-      reference_handling == TracedReferenceHandling::kDroppable;
-  auto result_slot =
-      node->Publish(object, needs_young_bit_update, needs_black_allocation,
-                    has_old_host, is_droppable);
+      reference_handling == TracedReferenceHandling::kDroppable ||
+      keeps_creation_context;
+  auto result_slot = node->Publish(
+      object, needs_young_bit_update, needs_black_allocation, has_old_host,
+      is_droppable, keeps_creation_context, is_dropped);
   // Write barrier and young node tracking may be reordered, so move them below
   // `Publish()`.
   if (needs_young_bit_update && !block->InYoungList()) {
