@@ -99,6 +99,7 @@ class DataViewLoweringReducer : public Next {
                                        ExternalArrayType element_type) {
     const MachineType machine_type =
         AccessBuilder::ForTypedArrayElement(element_type, true).machine_type;
+    value = __ RecordReplayCanonicalizeNaN(value, element_type);
 
     Variable value_to_store = Asm().NewLoopInvariantVariable(
         RegisterRepresentationForArrayType(element_type));

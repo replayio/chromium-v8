@@ -67,6 +67,7 @@
 #include "src/objects/swiss-name-dictionary.h"
 #include "src/objects/tagged.h"
 #include "src/objects/turbofan-types.h"
+#include "src/replay/replayio.h"
 #include "src/utils/ostreams.h"
 #include "src/utils/utils.h"
 
@@ -4942,6 +4943,39 @@ class AssemblerOpInterface : public Next {
 
   V<Object> LoadStackArgument(V<Object> base, V<WordPtr> index) {
     return ReduceIfReachableLoadStackArgument(base, index);
+  }
+
+  // Gives {value}, about to be stored into an ArrayBuffer as an element of
+  // {array_type}, the canonical NaN if it is a NaN, while recording or
+  // replaying. See RecordReplayCanonicalizeNaN in src/replay/replayio.h. The
+  // recording state is known when the code is generated, so the code is
+  // unchanged otherwise.
+  OpIndex RecordReplayCanonicalizeNaN(OpIndex value,
+                                      ExternalArrayType array_type) {
+    if (!gRecordReplayIsRecordingOrReplaying) return value;
+    switch (array_type) {
+      case kExternalFloat16Array: {
+        // A binary16 NaN has an all-ones exponent and a nonzero mantissa.
+        V<Word32> bits = V<Word32>::Cast(value);
+        return __ Word32Select(
+            __ Uint32LessThanOrEqual(__ Word32BitwiseAnd(bits, 0x7FFF), 0x7C00),
+            bits, 0x7E00);
+      }
+      case kExternalFloat32Array: {
+        V<Float32> float32 = V<Float32>::Cast(value);
+        return __ Float32Select(
+            __ Float32Equal(float32, float32), float32,
+            __ Float32Constant(std::numeric_limits<float>::quiet_NaN()));
+      }
+      case kExternalFloat64Array: {
+        V<Float64> float64 = V<Float64>::Cast(value);
+        return __ Float64Select(
+            __ Float64Equal(float64, float64), float64,
+            __ Float64Constant(std::numeric_limits<double>::quiet_NaN()));
+      }
+      default:
+        return value;
+    }
   }
 
   void StoreTypedElement(OpIndex buffer, V<Object> base, V<WordPtr> external,

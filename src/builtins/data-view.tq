@@ -588,6 +588,7 @@ transitioning javascript builtin DataViewPrototypeGetBigInt64(
 
 extern macro ToNumber(Context, JSAny): Number;
 extern macro TruncateFloat64ToWord32(float64): uint32;
+extern macro RecordReplayCanonicalizeNaN(float64): float64;
 
 extern macro DataViewBuiltinsAssembler::StoreWord8(RawPtr, uintptr, uint32):
     void;
@@ -805,7 +806,9 @@ transitioning macro DataViewSet(
     } else {
       // For these elements kinds numberValue is Number.
       const numValue: Number = %RawDownCast<Number>(numberValue);
-      const doubleValue: float64 = ChangeNumberToFloat64(numValue);
+      // See RecordReplayCanonicalizeNaN in src/replay/replayio.h.
+      const doubleValue: float64 =
+          RecordReplayCanonicalizeNaN(ChangeNumberToFloat64(numValue));
 
       if constexpr (
           kind == ElementsKind::UINT8_ELEMENTS ||

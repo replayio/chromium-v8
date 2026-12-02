@@ -3101,6 +3101,14 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
         ExternalReference::record_replay_is_recording_or_replaying());
   }
 
+  // Replaces any NaN with the canonical one while recording or replaying,
+  // before it is stored into an ArrayBuffer. See RecordReplayCanonicalizeNaN in
+  // src/replay/replayio.h.
+  TNode<Float64T> RecordReplayCanonicalizeNaN(TNode<Float64T> value);
+  TNode<Float32T> RecordReplayCanonicalizeNaN(TNode<Float32T> value);
+  TNode<Float16RawBitsT> RecordReplayCanonicalizeNaN(
+      TNode<Float16RawBitsT> value);
+
   TNode<BoolT> HasJsPr3883Flag() {
     return LoadRuntimeFlag(ExternalReference::address_of_js_pr_3883_flag());
   }

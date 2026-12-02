@@ -41,6 +41,7 @@
 #include "src/objects/map.h"
 #include "src/objects/property-cell.h"
 #include "src/objects/tagged-field.h"
+#include "src/replay/replayio.h"
 #include "src/roots/static-roots.h"
 #ifdef V8_ENABLE_MAGLEV
 #include "src/maglev/maglev-assembler-inl.h"
@@ -4152,6 +4153,31 @@ void LoadDoubleDataViewElement::GenerateCode(MaglevAssembler* masm,
   }
 }
 
+namespace {
+
+// Returns a register holding {value}, or the canonical NaN if {value} is a NaN,
+// while recording or replaying. See RecordReplayCanonicalizeNaN in
+// src/replay/replayio.h. The recording state is known when the code is
+// generated, so the code is unchanged otherwise. Nodes that call this reserve a
+// double temporary for it while recording or replaying.
+DoubleRegister RecordReplayCanonicalizeNaN(
+    MaglevAssembler* masm, MaglevAssembler::TemporaryRegisterScope& temps,
+    DoubleRegister value) {
+  if (!gRecordReplayIsRecordingOrReplaying) {
+    return value;
+  }
+  DoubleRegister result = temps.AcquireDouble();
+  Label done;
+  __ Move(result, value);
+  __ JumpIfNotNan(value, &done, Label::kNear);
+  __ Move(result, Float64::FromBits(base::bit_cast<uint64_t>(
+                      std::numeric_limits<double>::quiet_NaN())));
+  __ bind(&done);
+  return result;
+}
+
+}  // namespace
+
 void StoreDoubleDataViewElement::SetValueLocationConstraints() {
   // Note: we're not actually using the object input (the DataView itself) since
   // {data_pointer_input} already contains the pointer to the data, but we're
@@ -4167,12 +4193,15 @@ void StoreDoubleDataViewElement::SetValueLocationConstraints() {
   } else {
     UseRegister(IsLittleEndianInput());
   }
+  if (gRecordReplayIsRecordingOrReplaying) set_double_temporaries_needed(1);
 }
 void StoreDoubleDataViewElement::GenerateCode(MaglevAssembler* masm,
                                               const ProcessingState& state) {
   Register data_pointer = ToRegister(DataPointerInput());
   Register index = ToRegister(IndexInput());
-  DoubleRegister value = ToDoubleRegister(ValueInput());
+  MaglevAssembler::TemporaryRegisterScope temps(masm);
+  DoubleRegister value =
+      RecordReplayCanonicalizeNaN(masm, temps, ToDoubleRegister(ValueInput()));
 
   if (external_array_type() == ExternalArrayType::kExternalFloat64Array) {
     if (IsIsLittleEndianInputConstant()) {
@@ -8347,6 +8376,8 @@ void GenerateTypedArrayStoreToDataPointer(MaglevAssembler* masm,
     DCHECK(value_is_double);
     DCHECK(IsFloatTypedArrayElementsKind(kind));
 #endif
+    MaglevAssembler::TemporaryRegisterScope temps(masm);
+    value = RecordReplayCanonicalizeNaN(masm, temps, value);
     switch (kind) {
       case FLOAT32_ELEMENTS:
         __ StoreFloat32(operand, value);
@@ -8451,6 +8482,10 @@ DEF_LOAD_CONSTANT_TYPED_ARRAY(LoadDoubleConstantTypedArrayElement,
     UseRegister(IndexInput());                                           \
     UseRegister(ValueInput());                                           \
     set_temporaries_needed(1);                                           \
+    if (std::is_same_v<ValueReg, DoubleRegister> &&                      \
+        gRecordReplayIsRecordingOrReplaying) {                           \
+      set_double_temporaries_needed(1);                                  \
+    }                                                                    \
   }                                                                      \
   void Name::GenerateCode(MaglevAssembler* masm,                         \
                           const ProcessingState& state) {                \
@@ -8471,6 +8506,10 @@ DEF_STORE_TYPED_ARRAY(StoreDoubleTypedArrayElement, DoubleRegister,
     UseRegister(IndexInput());                                         \
     UseRegister(ValueInput());                                         \
     set_temporaries_needed(1);                                         \
+    if (std::is_same_v<ValueReg, DoubleRegister> &&                    \
+        gRecordReplayIsRecordingOrReplaying) {                         \
+      set_double_temporaries_needed(1);                                \
+    }                                                                  \
   }                                                                    \
   void Name::GenerateCode(MaglevAssembler* masm,                       \
                           const ProcessingState& state) {              \
