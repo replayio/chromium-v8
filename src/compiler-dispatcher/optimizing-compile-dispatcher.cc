@@ -232,6 +232,16 @@ bool OptimizingCompileTaskExecutor::TryQueueForOptimization(
 
 void OptimizingCompileTaskExecutor::WaitUntilCompilationJobsDoneForIsolate(
     Isolate* isolate) {
+  // Replay: whether a job is still queued or compiling here depends on the
+  // compile threads, so a replay can wait where the recording didn't, or the
+  // other way round. Nothing the wait does may be recorded, then: blocking on
+  // the condition variable reads absl's cycle clock, which is a recorded
+  // clock_gettime on macOS. The queue's lock is a V8 base mutex, which is
+  // never ordered. Maglev's concurrent dispatcher, which has a wait of its
+  // own, is off when recording or replaying.
+  replayio::AutoDisallowEvents disallow(
+      "OptimizingCompileTaskExecutor::WaitUntilCompilationJobsDoneForIsolate");
+
   // Once we have ensured that no task is working on the given isolate, we also
   // know that there are no more LocalHeaps for this isolate from CompileTask.
   // This is because CompileTask::Run() only updates the isolate once the
