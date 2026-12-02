@@ -76,6 +76,30 @@ class TracedReferenceBase : public api_internal::IndirectHandleBase {
    */
   bool IsEmptyThreadSafe() const { return GetSlotThreadSafe() == nullptr; }
 
+  /**
+   * Returns true if this droppable reference's object was dropped by a minor
+   * GC. The reference then holds the object's creation context, which
+   * |GetDroppedObjectCreationContext()| returns, until it is reset or
+   * reassigned. |Get()| must not be used on a dropped reference.
+   */
+  V8_INLINE bool IsDropped() const {
+    if (IsEmpty()) return false;
+    using I = internal::Internals;
+    return *(reinterpret_cast<const uint8_t*>(slot()) +
+             I::kTracedNodeFlagsOffset) &
+           I::kTracedNodeIsDroppedMask;
+  }
+
+  /**
+   * Returns the creation context of the object that this reference held, if it
+   * was dropped (see |IsDropped()|), and an empty handle otherwise.
+   */
+  V8_INLINE Local<Context> GetDroppedObjectCreationContext(
+      Isolate* isolate) const {
+    if (!IsDropped()) return Local<Context>();
+    return Local<Context>::New(isolate, value<Context>());
+  }
+
  protected:
   V8_INLINE TracedReferenceBase() = default;
 
@@ -197,7 +221,8 @@ class TracedReference : public BasicTracedReference<T> {
   /**
    * Construct a droppable TracedReference from a Local. Droppable means that V8
    * is free to reclaim the pointee if it is unmodified and otherwise
-   * unreachable
+   * unreachable. A minor GC that reclaims it keeps the reference, which then
+   * holds the pointee's creation context instead, see |IsDropped()|.
    *
    * When the Local is non-empty, a new storage cell is created
    * pointing to the same object.
