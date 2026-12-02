@@ -70,6 +70,27 @@ class ReplayGCPollParticipant {
   virtual void Poll() = 0;
 };
 
+// Where Replay's own previews may call an embedder getter to show the
+// property's value in place of its accessor.
+enum class ReplayPreviewable {
+  // Also in the replay itself, which has to stay faithful to the recording.
+  // The getter must call no JS and leave nothing behind that the page's own
+  // later read would see differently.
+  kAlways,
+  // Only after diverging from the recording (in a pause), whose state is
+  // thrown away. The getter must still call no JS and reach nothing only the
+  // recording can answer, such as a synchronous IPC.
+  kWhenDiverged,
+};
+
+// Lets Replay's previews call |getter|, an attribute getter the embedder
+// installs, where |previewable| says. Any other embedder getter stays an
+// accessor there, since getters that reached the browser process crashed pauses
+// (RUN-1478). Call it on the isolate's thread.
+V8_EXPORT void AllowReplayPreviewableGetter(Isolate* isolate,
+                                            FunctionCallback getter,
+                                            ReplayPreviewable previewable);
+
 // Must be called at deterministic points, on the isolate's thread.
 V8_EXPORT void AddReplayGCPollParticipant(Isolate* isolate,
                                           ReplayGCPollParticipant* participant);

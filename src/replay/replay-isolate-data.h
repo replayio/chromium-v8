@@ -5,6 +5,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "include/replayio.h"
+#include "include/v8-function-callback.h"
 #include "include/v8-internal.h"
 #include "include/v8-persistent-handle.h"
 
@@ -100,7 +102,16 @@ class ReplayIsolateData {
     tracked_weak_refs_location_ = location;
   }
 
+  // The embedder's getters Replay's previews may call, see
+  // AllowReplayPreviewableGetter().
+  std::unordered_map<v8::FunctionCallback, ReplayPreviewable>&
+  replay_previewable_getters() {
+    return replay_previewable_getters_;
+  }
+
  private:
+  std::unordered_map<v8::FunctionCallback, ReplayPreviewable>
+      replay_previewable_getters_;
   std::vector<ReplayGCPollParticipant*> gc_poll_participants_;
   std::vector<ReplayGCPollParticipant*> active_gc_poll_participants_;
   bool is_gc_polling_ = false;
