@@ -75,8 +75,8 @@ bool ReadingIsFreeOfUserJS(v8::Local<v8::Object> object,
 // A session the page or a user attached reads every builtin getter, as
 // upstream does. Replay's own previews read only what they know is safe where
 // they run (see MustNotRunUserJS): a getter the embedder marked with
-// AllowReplayPreviewableGetter(), and outside a pause an Error's stack (see
-// ReadingIsFreeOfUserJS). A JS builtin is never one of them: installed as a
+// SetReplayPreviewable(), and an Error's stack whose formatting runs none of
+// the page's code (see ReadingIsFreeOfUserJS). A JS builtin is never one of them: installed as a
 // getter, it calls the page's code from inside V8 (Array.prototype.toString
 // calls the receiver's join), past the check in Invoke that refuses registered
 // user JS.

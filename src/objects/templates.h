@@ -439,6 +439,16 @@ V8_OBJECT class FunctionTemplateInfo : public TemplateInfoWithProperties {
   inline uint32_t exception_context() const;
   inline void set_exception_context(uint32_t value);
 
+  // Replay: where Replay's own previews may call this function as a getter
+  // (v8::replayio::ReplayPreviewable). It is kept in the top bits of
+  // exception_context_, which holds only a small enum, so that it survives the
+  // snapshot along with the rest of the template.
+  inline uint32_t replay_previewable() const;
+  inline void set_replay_previewable(uint32_t value);
+  static constexpr int kReplayPreviewableShift = 30;
+  static constexpr uint32_t kReplayPreviewableMask = 3u
+                                                     << kReplayPreviewableShift;
+
   TaggedMember<UnionOf<String, Undefined>> class_name_;
   TaggedMember<UnionOf<String, Undefined>> interface_name_;
   TaggedMember<UnionOf<FunctionTemplateInfo, Undefined>> signature_;

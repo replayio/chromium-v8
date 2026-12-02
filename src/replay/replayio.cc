@@ -17,7 +17,6 @@
 #include "src/objects/struct-inl.h"
 #include "src/objects/templates-inl.h"
 #include "include/replayio.h"
-#include "src/replay/replay-isolate-data.h"
 #include "src/replay/replayio.h"
 
 namespace v8 {
@@ -190,15 +189,10 @@ bool ReadingIsFreeOfUserJS(v8::Local<v8::Object> object,
       isolate, v8::internal::Cast<v8::internal::JSObject>(receiver));
 }
 
-void AllowReplayPreviewableGetter(Isolate* isolate,
-                                  FunctionCallback getter,
-                                  ReplayPreviewable previewable) {
-  if (!v8::recordreplay::IsRecordingOrReplaying()) {
-    return;
-  }
-  reinterpret_cast<v8::internal::Isolate*>(isolate)
-      ->EnsureReplayData()
-      ->replay_previewable_getters()[getter] = previewable;
+void SetReplayPreviewable(Local<FunctionTemplate> getter,
+                          ReplayPreviewable previewable) {
+  Utils::OpenDirectHandle(*getter)->set_replay_previewable(
+      static_cast<uint32_t>(previewable));
 }
 
 namespace {
@@ -217,19 +211,10 @@ bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter,
   if (!shared->IsApiFunction()) {
     return false;
   }
-  v8::internal::Isolate* isolate = v8::internal::Isolate::Current();
-  ReplayIsolateData* data = isolate->replay_data();
-  v8::internal::Tagged<v8::internal::FunctionTemplateInfo> info =
-      shared->api_func_data();
-  if (!data || !info->has_callback(isolate)) {
-    return false;
-  }
-  auto it = data->replay_previewable_getters().find(
-      reinterpret_cast<v8::FunctionCallback>(info->callback(isolate)));
-  if (it == data->replay_previewable_getters().end()) {
-    return false;
-  }
-  return diverged || it->second == ReplayPreviewable::kAlways;
+  auto previewable = static_cast<ReplayPreviewable>(
+      shared->api_func_data()->replay_previewable());
+  return previewable == ReplayPreviewable::kAlways ||
+         (diverged && previewable == ReplayPreviewable::kWhenDiverged);
 }
 
 }  // namespace
@@ -240,7 +225,8 @@ bool MayPreviewGetterValue(v8::Local<v8::Object> object,
   if (v8::recordreplay::HasDivergedFromRecording()) {
     // A pause, which reads Replay's previewable getters whether or not its
     // command allows side effects.
-    return IsReplayPreviewableEmbedderGetter(getter, /*diverged=*/true);
+    return ReadingIsFreeOfUserJS(object, name) ||
+           IsReplayPreviewableEmbedderGetter(getter, /*diverged=*/true);
   }
   if (!v8::recordreplay::AreEventsDisallowed()) {
     // A session the page or a user attached.
