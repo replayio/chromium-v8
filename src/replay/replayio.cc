@@ -197,10 +197,9 @@ void SetReplayPreviewable(Local<FunctionTemplate> getter,
 
 namespace {
 
-// Whether |getter| is an embedder getter Replay's previews may call, now that
-// the replay has |diverged| from the recording or not.
-bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter,
-                                       bool diverged) {
+// Whether |getter| is an embedder getter Replay's previews may call where they
+// run now: in a pause, or in the replay itself.
+bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter) {
   v8::internal::DirectHandle<v8::internal::JSReceiver> function =
       Utils::OpenDirectHandle(*getter);
   if (!v8::internal::IsJSFunction(*function)) {
@@ -214,7 +213,8 @@ bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter,
   auto previewable = static_cast<ReplayPreviewable>(
       shared->api_func_data()->replay_previewable());
   return previewable == ReplayPreviewable::kAlways ||
-         (diverged && previewable == ReplayPreviewable::kWhenDiverged);
+         (previewable == ReplayPreviewable::kWhenDiverged &&
+          v8::recordreplay::HasDivergedFromRecording());
 }
 
 }  // namespace
@@ -222,8 +222,8 @@ bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter,
 bool MayPreviewGetterValue(v8::Local<v8::Object> object,
                            v8::Local<v8::Name> name,
                            v8::Local<v8::Function> getter) {
-  const bool diverged = v8::recordreplay::HasDivergedFromRecording();
-  if (!diverged && !v8::recordreplay::AreEventsDisallowed()) {
+  if (!v8::recordreplay::HasDivergedFromRecording() &&
+      !v8::recordreplay::AreEventsDisallowed()) {
     // A session the page or a user attached reads every getter, as upstream.
     return true;
   }
@@ -231,7 +231,7 @@ bool MayPreviewGetterValue(v8::Local<v8::Object> object,
   // command allows side effects, or in the replay itself, such as describing a
   // console message's arguments.
   return ReadingIsFreeOfUserJS(object, name) ||
-         IsReplayPreviewableEmbedderGetter(getter, diverged);
+         IsReplayPreviewableEmbedderGetter(getter);
 }
 
 }  // namespace replayio
