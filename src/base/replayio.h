@@ -86,6 +86,22 @@ bool MayPreviewGetterValue(v8::Local<v8::Object> object,
                            v8::Local<v8::Name> name,
                            v8::Local<v8::Function> getter);
 
+// Whether Replay's descriptions of a global object (a window or a worker's)
+// must leave its unread lazy data properties unread, which they must in
+// Replay's own work when replaying (events disallowed, not diverged).
+//
+// A lazy data property is an accessor the embedder installs to make a value on
+// first read (Blink's interface objects and legacy window aliases). That read
+// replaces the accessor with a data property for good, and the getter does what
+// the embedder does on first use, such as counting a UseCounter feature, which
+// reads the clock. Replay's own work in the replay runs where the recording ran
+// nothing, so a read there would leave the page's own first read later without
+// the getter call the recording made. A pause discards what it changes, so it
+// reads them.
+//
+// Defined in src/replay/replayio.cc.
+bool PreviewsLeaveLazyDataPropertiesUnread();
+
 // Marks nested code as replay-owned (IsInReplayCode). Independent of
 // AutoMaybeDisallowEvents; divergent replay-owned paths use both.
 struct AutoMaybeMarkReplayCode {

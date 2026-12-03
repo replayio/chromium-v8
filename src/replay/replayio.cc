@@ -234,5 +234,11 @@ bool MayPreviewGetterValue(v8::Local<v8::Object> object,
          IsReplayPreviewableEmbedderGetter(getter);
 }
 
+bool PreviewsLeaveLazyDataPropertiesUnread() {
+  return v8::recordreplay::IsReplaying() &&
+         v8::recordreplay::AreEventsDisallowed() &&
+         !v8::recordreplay::HasDivergedFromRecording();
+}
+
 }  // namespace replayio
 }  // namespace v8
