@@ -5241,6 +5241,7 @@ DirectHandle<FunctionTemplateInfo> Factory::NewFunctionTemplateInfo(
     raw->set_accept_any_receiver(true);
     raw->set_exception_context(
         static_cast<uint32_t>(ExceptionContext::kUnknown));
+    raw->set_replay_previewable(0);
 
     raw->set_length(length);
     raw->SetInstanceType(0);

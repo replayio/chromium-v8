@@ -492,10 +492,21 @@ void FunctionTemplateInfo::set_instance_type(InstanceType value) {
 }
 
 uint32_t FunctionTemplateInfo::exception_context() const {
-  return exception_context_;
+  return exception_context_ & ~kReplayPreviewableMask;
 }
 void FunctionTemplateInfo::set_exception_context(uint32_t value) {
-  exception_context_ = value;
+  DCHECK_EQ(value & kReplayPreviewableMask, 0u);
+  exception_context_ = (exception_context_ & kReplayPreviewableMask) | value;
+}
+
+uint32_t FunctionTemplateInfo::replay_previewable() const {
+  return (exception_context_ & kReplayPreviewableMask) >>
+         kReplayPreviewableShift;
+}
+void FunctionTemplateInfo::set_replay_previewable(uint32_t value) {
+  DCHECK_EQ(value << kReplayPreviewableShift & ~kReplayPreviewableMask, 0u);
+  exception_context_ = (exception_context_ & ~kReplayPreviewableMask) |
+                       (value << kReplayPreviewableShift);
 }
 
 Tagged<UnionOf<FunctionTemplateInfo, Undefined>>

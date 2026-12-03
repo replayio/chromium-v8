@@ -15,6 +15,7 @@
 #include "src/objects/string-inl.h"
 #include "src/objects/string.h"
 #include "src/objects/struct-inl.h"
+#include "src/objects/templates-inl.h"
 #include "include/replayio.h"
 #include "src/replay/replayio.h"
 
@@ -186,6 +187,51 @@ bool ReadingIsFreeOfUserJS(v8::Local<v8::Object> object,
   }
   return !ErrorStackReadRunsUserJS(
       isolate, v8::internal::Cast<v8::internal::JSObject>(receiver));
+}
+
+void SetReplayPreviewable(Local<FunctionTemplate> getter,
+                          ReplayPreviewable previewable) {
+  Utils::OpenDirectHandle(*getter)->set_replay_previewable(
+      static_cast<uint32_t>(previewable));
+}
+
+namespace {
+
+// Whether |getter| is an embedder getter Replay's previews may call where they
+// run now: in a pause, or in the replay itself.
+bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter) {
+  v8::internal::DirectHandle<v8::internal::JSReceiver> function =
+      Utils::OpenDirectHandle(*getter);
+  if (!v8::internal::IsJSFunction(*function)) {
+    return false;
+  }
+  v8::internal::Tagged<v8::internal::SharedFunctionInfo> shared =
+      v8::internal::Cast<v8::internal::JSFunction>(*function)->shared();
+  if (!shared->IsApiFunction()) {
+    return false;
+  }
+  auto previewable = static_cast<ReplayPreviewable>(
+      shared->api_func_data()->replay_previewable());
+  return previewable == ReplayPreviewable::kAlways ||
+         (previewable == ReplayPreviewable::kWhenDiverged &&
+          v8::recordreplay::HasDivergedFromRecording());
+}
+
+}  // namespace
+
+bool MayPreviewGetterValue(v8::Local<v8::Object> object,
+                           v8::Local<v8::Name> name,
+                           v8::Local<v8::Function> getter) {
+  if (!v8::recordreplay::HasDivergedFromRecording() &&
+      !v8::recordreplay::AreEventsDisallowed()) {
+    // A session the page or a user attached reads every getter, as upstream.
+    return true;
+  }
+  // Replay's own work: in a pause, which reads these whether or not its
+  // command allows side effects, or in the replay itself, such as describing a
+  // console message's arguments.
+  return ReadingIsFreeOfUserJS(object, name) ||
+         IsReplayPreviewableEmbedderGetter(getter);
 }
 
 }  // namespace replayio

@@ -1497,55 +1497,9 @@ std::unique_ptr<ValueMirror> createNativeSetter(v8::Local<v8::Context> context,
   return ValueMirror::create(context, function);
 }
 
-static const char* allowed_getters[] = {
-    "type",
-    "fromElement",
-    "target",
-    "isTrusted",
-    "key",
-    "clientX",
-    "clientY",
-    "altKey",
-    "button",
-    "buttons",
-    "ctrlKey",
-    "currentTarget",
-    "defaultPrevented",
-    "eventPhase",
-    "metaKey",
-    "movementX",
-    "movementY",
-    "offsetX",
-    "offsetY",
-    "pageX",
-    "pageY",
-    "screenX",
-    "screenY",
-    "shiftKey",
-    "srcElement",
-    "timeStamp",
-    "which",
-    "x",
-    "y",
-};
-
 bool doesAttributeHaveObservableSideEffectOnGet(v8::Local<v8::Context> context,
                                                 v8::Local<v8::Object> object,
                                                 v8::Local<v8::Name> name) {
-  if (v8::recordreplay::HasDivergedFromRecording()) {
-    // Disallow most getters during Pause, since they cause unwanted crashes.
-    // -> https://linear.app/replay/issue/RUN-1478
-    if (name->IsString()) {
-      v8::String::Utf8Value nameRaw(v8::Isolate::GetCurrent(),
-                                    name.As<v8::String>());
-      for (auto allowed : allowed_getters) {
-        if (!strcmp(allowed, *nameRaw)) {
-          return false;
-        }
-      }
-    }
-    return true;
-  }
   // TODO(dgozman): we should remove this, annotate more embedder properties as
   // side-effect free, and call all getters which do not produce side effects.
   if (!name->IsString()) return false;
@@ -1713,22 +1667,12 @@ bool ValueMirror::getProperties(v8::Local<v8::Context> context,
             setterMirror = ValueMirror::create(context, descriptor.set);
           }
           isAccessorProperty = getterMirror || setterMirror;
-          // Reading a builtin getter, to show its value instead of the
-          // accessor, still runs the page's code: any builtin can be installed
-          // as a getter (Array.prototype.toString calls the object's join,
-          // Object.prototype.toString reads its Symbol.toStringTag), an Error's
-          // stack getter calls prepareStackTrace, and an API function is the
-          // embedder's code. Replay's own session describes values with events
-          // disallowed, where nothing the page does is recorded (see
-          // MustNotRunUserJS), so there the property has to stay an accessor
-          // for the viewer to call. A read that reaches none of the page's code
-          // is the exception: an Error's stack the page has already formatted
-          // gives the string the recording saw, and one V8 formats its own way
-          // gives what the page's own read would.
+          // Replay's own previews must not run the page's code, so which
+          // getters they read is Replay's call (see MayPreviewGetterValue).
           if (name != "__proto__" && !getterFunction.IsEmpty() &&
               isBuiltinGetter(getterFunction) &&
-              (!v8::replayio::MustNotRunUserJS() ||
-               v8::replayio::ReadingIsFreeOfUserJS(object, v8Name)) &&
+              v8::replayio::MayPreviewGetterValue(object, v8Name,
+                                                  getterFunction) &&
               !doesAttributeHaveObservableSideEffectOnGet(context, object,
                                                           v8Name)) {
             v8::TryCatch tryCatchFunction(isolate);
