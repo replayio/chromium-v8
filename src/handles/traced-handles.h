@@ -71,6 +71,15 @@ class TracedNode final {
   bool has_old_host() const { return HasOldHost::decode(flags_); }
   void set_has_old_host(bool v) { flags_ = HasOldHost::update(flags_, v); }
 
+  // A dropped node held a droppable object that a minor GC reclaimed, and now
+  // holds that object's creation context (see TracedReferenceBase::IsDropped).
+  bool is_dropped() const { return IsDropped::decode(flags_); }
+  void set_dropped(bool v) { flags_ = IsDropped::update(flags_, v); }
+
+  bool keeps_creation_context() const {
+    return KeepsCreationContext::decode(flags_);
+  }
+
   template <AccessMode access_mode = AccessMode::NON_ATOMIC>
   void set_raw_object(Address value) {
     if constexpr (access_mode == AccessMode::NON_ATOMIC) {
@@ -87,7 +96,9 @@ class TracedNode final {
   V8_INLINE FullObjectSlot Publish(Tagged<Object> object,
                                    bool needs_young_bit_update,
                                    bool needs_black_allocation,
-                                   bool has_old_host, bool is_droppable);
+                                   bool has_old_host, bool is_droppable,
+                                   bool keeps_creation_context,
+                                   bool is_dropped);
   void Release(Address zap_value);
 
  private:
@@ -96,6 +107,9 @@ class TracedNode final {
   using IsWeak = IsInYoungList::Next<bool, 1>;
   using IsDroppable = IsWeak::Next<bool, 1>;
   using HasOldHost = IsDroppable::Next<bool, 1>;
+
+  using IsDropped = HasOldHost::Next<bool, 1>;
+  using KeepsCreationContext = IsDropped::Next<bool, 1>;
 
   Address object_ = kNullAddress;
   // When a node is not in use, this index is used to build the free list.
@@ -294,7 +308,8 @@ class V8_EXPORT_PRIVATE TracedHandles final {
 
   V8_INLINE FullObjectSlot Create(Address value, Address* slot,
                                   TracedReferenceStoreMode store_mode,
-                                  TracedReferenceHandling reference_handling);
+                                  TracedReferenceHandling reference_handling,
+                                  bool is_dropped = false);
 
   using NodeBounds = std::vector<std::pair<const void*, const void*>>;
   const NodeBounds GetNodeBounds() const;
