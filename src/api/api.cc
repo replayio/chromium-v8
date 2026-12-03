@@ -12580,7 +12580,6 @@ typedef char* (CommandCallbackRaw)(const char* params);
   Macro(RecordReplayCreateOrderedLock, (const char* name), size_t, 0)         \
   Macro(RecordReplayIsReplaying, (), bool, false)                             \
   Macro(RecordReplayHasDivergedFromRecording, (), bool, false)                \
-  Macro(RecordReplayBeginPauseSafeRegion, (), size_t, 0)                      \
   Macro(RecordReplayNewDependencyGraphNode, (const char* json), int, 0)       \
   Macro(RecordReplayAllowSideEffects, (), bool, true)                         \
   Macro(RecordReplayPointerId, (const void* ptr), int, 0)                     \
@@ -12632,7 +12631,6 @@ typedef char* (CommandCallbackRaw)(const char* params);
   Macro(RecordReplayEndDisallowEvents, ())                                    \
   Macro(RecordReplayBeginPauseUnsafeRegion, ())                               \
   Macro(RecordReplayEndPauseUnsafeRegion, ())                                 \
-  Macro(RecordReplayEndPauseSafeRegion, (size_t unsafe_depth))                \
   Macro(RecordReplayOrderedLock, (int lock))                                  \
   Macro(RecordReplayOrderedUnlock, (int lock))                                \
   Macro(RecordReplayInvalidateRecording, (const char* format, ...))           \
@@ -13490,8 +13488,7 @@ extern "C" DLLEXPORT void V8RecordReplayEndDisallowEvents() {
 }
 
 // Pause-unsafe regions are main thread code, like a style recalc or layout,
-// that a pause's commands can't run inside, and pause-safe regions are code
-// inside them that runs JS again. They only matter when replaying.
+// that a pause's commands can't run inside. They only matter when replaying.
 extern "C" DLLEXPORT void V8RecordReplayBeginPauseUnsafeRegion() {
   if (recordreplay::IsReplaying() && IsMainThread()) {
     gRecordReplayBeginPauseUnsafeRegion();
@@ -13501,20 +13498,6 @@ extern "C" DLLEXPORT void V8RecordReplayBeginPauseUnsafeRegion() {
 extern "C" DLLEXPORT void V8RecordReplayEndPauseUnsafeRegion() {
   if (recordreplay::IsReplaying() && IsMainThread()) {
     gRecordReplayEndPauseUnsafeRegion();
-  }
-}
-
-extern "C" DLLEXPORT size_t V8RecordReplayBeginPauseSafeRegion() {
-  if (recordreplay::IsReplaying() && IsMainThread()) {
-    return gRecordReplayBeginPauseSafeRegion();
-  }
-  return 0;
-}
-
-extern "C" DLLEXPORT void V8RecordReplayEndPauseSafeRegion(
-    size_t unsafe_depth) {
-  if (recordreplay::IsReplaying() && IsMainThread()) {
-    gRecordReplayEndPauseSafeRegion(unsafe_depth);
   }
 }
 
