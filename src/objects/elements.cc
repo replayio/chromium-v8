@@ -27,6 +27,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/slots-atomic-inl.h"
 #include "src/objects/slots.h"
+#include "src/replay/replayio.h"
 #include "src/utils/utils.h"
 #include "third_party/fp16/src/include/fp16.h"
 
@@ -4766,13 +4767,13 @@ Handle<Object> TypedElementsAccessor<UINT32_ELEMENTS>::ToHandle(
 // static
 template <>
 uint16_t TypedElementsAccessor<FLOAT16_ELEMENTS>::FromScalar(double value) {
-  return DoubleToFloat16(value);
+  return DoubleToFloat16(RecordReplayCanonicalizeNaN(value));
 }
 
 // static
 template <>
 float TypedElementsAccessor<FLOAT32_ELEMENTS>::FromScalar(double value) {
-  return DoubleToFloat32(value);
+  return DoubleToFloat32(RecordReplayCanonicalizeNaN(value));
 }
 
 // static
@@ -4804,7 +4805,7 @@ Handle<Object> TypedElementsAccessor<FLOAT32_ELEMENTS>::ToHandle(
 // static
 template <>
 double TypedElementsAccessor<FLOAT64_ELEMENTS>::FromScalar(double value) {
-  return value;
+  return RecordReplayCanonicalizeNaN(value);
 }
 
 // static
@@ -4983,7 +4984,7 @@ Handle<Object> TypedElementsAccessor<RAB_GSAB_UINT32_ELEMENTS>::ToHandle(
 template <>
 uint16_t TypedElementsAccessor<RAB_GSAB_FLOAT16_ELEMENTS>::FromScalar(
     double value) {
-  return DoubleToFloat16(value);
+  return DoubleToFloat16(RecordReplayCanonicalizeNaN(value));
 }
 
 // static
@@ -5011,7 +5012,7 @@ Handle<Object> TypedElementsAccessor<RAB_GSAB_FLOAT16_ELEMENTS>::ToHandle(
 template <>
 float TypedElementsAccessor<RAB_GSAB_FLOAT32_ELEMENTS>::FromScalar(
     double value) {
-  return DoubleToFloat32(value);
+  return DoubleToFloat32(RecordReplayCanonicalizeNaN(value));
 }
 
 // static
@@ -5025,7 +5026,7 @@ Handle<Object> TypedElementsAccessor<RAB_GSAB_FLOAT32_ELEMENTS>::ToHandle(
 template <>
 double TypedElementsAccessor<RAB_GSAB_FLOAT64_ELEMENTS>::FromScalar(
     double value) {
-  return value;
+  return RecordReplayCanonicalizeNaN(value);
 }
 
 // static

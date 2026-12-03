@@ -14333,11 +14333,57 @@ void CodeStubAssembler::StoreElementTypedArray(TNode<TArray> elements,
       "Only Int32T, Float32T, Float64T or object value "
       "types are allowed");
   DCHECK(IsTypedArrayElementsKind(kind));
+  if constexpr (std::is_same_v<TValue, Float16RawBitsT> ||
+                std::is_same_v<TValue, Float32T> ||
+                std::is_same_v<TValue, Float64T>) {
+    value = RecordReplayCanonicalizeNaN(value);
+  }
   TNode<IntPtrT> offset = ComputeTypedArrayAccessOffset(
       ElementOffsetFromIndex(index, kind, 0), kind);
   // TODO(cbruni): Add OOB check once typed.
   MachineRepresentation rep = ElementsKindToMachineRepresentation(kind);
   StoreNoWriteBarrier(rep, elements, offset, value);
+}
+
+TNode<Float64T> CodeStubAssembler::RecordReplayCanonicalizeNaN(
+    TNode<Float64T> value) {
+  TVARIABLE(Float64T, var_result, value);
+  Label done(this);
+  // Builtins are generated once for processes that record and ones that don't,
+  // so they check the flag at run time, and only for a NaN.
+  GotoIf(Float64Equal(value, value), &done);
+  GotoIfNot(IsRecordingOrReplaying(), &done);
+  var_result = Float64Constant(std::numeric_limits<double>::quiet_NaN());
+  Goto(&done);
+  BIND(&done);
+  return var_result.value();
+}
+
+TNode<Float32T> CodeStubAssembler::RecordReplayCanonicalizeNaN(
+    TNode<Float32T> value) {
+  TVARIABLE(Float32T, var_result, value);
+  Label done(this);
+  GotoIf(Float32Equal(value, value), &done);
+  GotoIfNot(IsRecordingOrReplaying(), &done);
+  var_result = Float32Constant(std::numeric_limits<float>::quiet_NaN());
+  Goto(&done);
+  BIND(&done);
+  return var_result.value();
+}
+
+TNode<Float16RawBitsT> CodeStubAssembler::RecordReplayCanonicalizeNaN(
+    TNode<Float16RawBitsT> value) {
+  TVARIABLE(Float16RawBitsT, var_result, value);
+  Label done(this);
+  // A binary16 NaN has an all-ones exponent and a nonzero mantissa.
+  GotoIf(Uint32LessThanOrEqual(Word32And(value, Int32Constant(0x7FFF)),
+                               Int32Constant(0x7C00)),
+         &done);
+  GotoIfNot(IsRecordingOrReplaying(), &done);
+  var_result = ReinterpretCast<Float16RawBitsT>(Int32Constant(0x7E00));
+  Goto(&done);
+  BIND(&done);
+  return var_result.value();
 }
 
 template <typename TIndex>
