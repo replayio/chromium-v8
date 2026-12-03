@@ -222,20 +222,16 @@ bool IsReplayPreviewableEmbedderGetter(v8::Local<v8::Function> getter,
 bool MayPreviewGetterValue(v8::Local<v8::Object> object,
                            v8::Local<v8::Name> name,
                            v8::Local<v8::Function> getter) {
-  if (v8::recordreplay::HasDivergedFromRecording()) {
-    // A pause, which reads Replay's previewable getters whether or not its
-    // command allows side effects.
-    return ReadingIsFreeOfUserJS(object, name) ||
-           IsReplayPreviewableEmbedderGetter(getter, /*diverged=*/true);
-  }
-  if (!v8::recordreplay::AreEventsDisallowed()) {
-    // A session the page or a user attached.
+  const bool diverged = v8::recordreplay::HasDivergedFromRecording();
+  if (!diverged && !v8::recordreplay::AreEventsDisallowed()) {
+    // A session the page or a user attached reads every getter, as upstream.
     return true;
   }
-  // Replay's own work in the replay itself, such as describing a console
-  // message's arguments.
+  // Replay's own work: in a pause, which reads these whether or not its
+  // command allows side effects, or in the replay itself, such as describing a
+  // console message's arguments.
   return ReadingIsFreeOfUserJS(object, name) ||
-         IsReplayPreviewableEmbedderGetter(getter, /*diverged=*/false);
+         IsReplayPreviewableEmbedderGetter(getter, diverged);
 }
 
 }  // namespace replayio
