@@ -6,6 +6,7 @@
 
 #include "src/api/api-inl.h"
 #include "src/base/flags.h"
+#include "src/base/replayio.h"
 #include "src/base/unique-array.h"
 #include "src/objects/js-array-buffer-inl.h"
 #include "src/objects/keys.h"
@@ -233,6 +234,25 @@ base::Flags<debug::NativeAccessorType, int> GetNativeAccessorDescriptorInternal(
   PropertyKey key(isolate, name);
   if (key.is_element()) return debug::NativeAccessorType::None;
   LookupIterator it(isolate, object, key, LookupIterator::OWN);
+  // The lookup stops at an access check, such as a global object's proxy, so
+  // a global's native accessors are read as data properties. Replay's own work
+  // in the replay looks past it for the lazy data properties alone, which it
+  // must not read, and lists them like a native accessor on any other object.
+  if (v8::replayio::PreviewsLeaveLazyDataPropertiesUnread() && it.IsFound() &&
+      it.state() == LookupIterator::ACCESS_CHECK) {
+    do {
+      if (!it.HasAccess()) return debug::NativeAccessorType::None;
+      it.Next();
+    } while (it.IsFound() && it.state() == LookupIterator::ACCESS_CHECK);
+    if (!it.IsFound() || it.state() != LookupIterator::ACCESSOR) {
+      return debug::NativeAccessorType::None;
+    }
+    DirectHandle<Object> accessors = it.GetAccessors();
+    if (!IsAccessorInfo(*accessors) ||
+        !Cast<AccessorInfo>(*accessors)->replace_on_access()) {
+      return debug::NativeAccessorType::None;
+    }
+  }
   if (!it.IsFound()) return debug::NativeAccessorType::None;
   if (it.state() != LookupIterator::ACCESSOR) {
     return debug::NativeAccessorType::None;
