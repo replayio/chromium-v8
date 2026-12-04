@@ -12629,6 +12629,8 @@ typedef char* (CommandCallbackRaw)(const char* params);
   Macro(RecordReplayBeginDisallowEvents, ())                                  \
   Macro(RecordReplayBeginDisallowEventsWithLabel, (const char* label))        \
   Macro(RecordReplayEndDisallowEvents, ())                                    \
+  Macro(RecordReplayBeginPauseUnsafeRegion, ())                               \
+  Macro(RecordReplayEndPauseUnsafeRegion, ())                                 \
   Macro(RecordReplayOrderedLock, (int lock))                                  \
   Macro(RecordReplayOrderedUnlock, (int lock))                                \
   Macro(RecordReplayInvalidateRecording, (const char* format, ...))           \
@@ -13483,6 +13485,20 @@ void recordreplay::EndDisallowEvents() {
 
 extern "C" DLLEXPORT void V8RecordReplayEndDisallowEvents() {
   recordreplay::EndDisallowEvents();
+}
+
+// Pause-unsafe regions are main thread code, like a style recalc or layout,
+// that a pause's commands can't run inside. They only matter when replaying.
+extern "C" DLLEXPORT void V8RecordReplayBeginPauseUnsafeRegion() {
+  if (recordreplay::IsReplaying() && IsMainThread()) {
+    gRecordReplayBeginPauseUnsafeRegion();
+  }
+}
+
+extern "C" DLLEXPORT void V8RecordReplayEndPauseUnsafeRegion() {
+  if (recordreplay::IsReplaying() && IsMainThread()) {
+    gRecordReplayEndPauseUnsafeRegion();
+  }
 }
 
 void recordreplay::InvalidateRecording(const char* why) {
