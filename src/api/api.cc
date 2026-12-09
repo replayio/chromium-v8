@@ -13969,18 +13969,22 @@ bool recordreplay::EnableWebAssemblyTrapHandler() {
   bool enable = false;
 #if V8_ENABLE_WEBASSEMBLY && V8_TRAP_HANDLER_SUPPORTED && \
     (V8_OS_LINUX || V8_OS_DARWIN)
-  enable =
-      gRecordReplaySetSignalFaultCallback(RecordReplayTryHandleWebAssemblyTrap);
 #ifndef V8_ENABLE_SANDBOX
   // Each WebAssembly memory then reserves 8 GiB, or 16 GiB if it is 64 bit, of
   // address space. Under an address space limit a recording could fail a
   // reservation which its replay doesn't, because those mappings aren't
   // recorded, so a limited recording keeps the bounds checks. With the sandbox
-  // the memories are inside its reservation instead.
+  // the memories are inside its reservation instead. getrlimit is recorded, so
+  // it is called whatever the driver returns, which isn't.
   struct rlimit limit;
-  enable = enable && getrlimit(RLIMIT_AS, &limit) == 0 &&
-           limit.rlim_cur == RLIM_INFINITY;
+  bool unlimited =
+      getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur == RLIM_INFINITY;
+#else
+  bool unlimited = true;
 #endif
+  enable = gRecordReplaySetSignalFaultCallback(
+               RecordReplayTryHandleWebAssemblyTrap) &&
+           unlimited;
 #endif
   if (!RecordReplayValue("EnableWebAssemblyTrapHandler", enable)) {
     return false;
