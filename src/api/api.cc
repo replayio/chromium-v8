@@ -185,6 +185,7 @@
 
 #if V8_OS_LINUX || V8_OS_DARWIN || V8_OS_FREEBSD
 #include <signal.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #if V8_ENABLE_WEBASSEMBLY
@@ -12598,7 +12599,9 @@ typedef char* (CommandCallbackRaw)(const char* params);
         (const char* aPath, size_t *aLength),                                 \
         char*, nullptr)                                                       \
   Macro(RecordReplayReplaceSourceContents,                                    \
-        (const char* contents), const char*, nullptr)
+        (const char* contents), const char*, nullptr)                         \
+  Macro(RecordReplaySetSignalFaultCallback,                                   \
+        (bool (*aCallback)(int, void*, void*)), bool, false)
 
 #define ForEachRecordReplaySymbolVoidShared(Macro)                            \
   Macro(RecordReplayDisableFeatures, (const char* json))                      \
@@ -13950,6 +13953,47 @@ void recordreplay::NotifyActivity() {
   if (IsRecordingOrReplaying()) {
     gRecordReplayNotifyActivity();
   }
+}
+
+#if V8_ENABLE_WEBASSEMBLY && V8_TRAP_HANDLER_SUPPORTED && \
+    (V8_OS_LINUX || V8_OS_DARWIN)
+static bool RecordReplayTryHandleWebAssemblyTrap(int signo, void* info,
+                                                 void* context) {
+  return TryHandleWebAssemblyTrapPosix(signo, static_cast<siginfo_t*>(info),
+                                       context);
+}
+#endif
+
+bool recordreplay::EnableWebAssemblyTrapHandler() {
+  CHECK(IsRecordingOrReplaying());
+  bool enable = false;
+#if V8_ENABLE_WEBASSEMBLY && V8_TRAP_HANDLER_SUPPORTED && \
+    (V8_OS_LINUX || V8_OS_DARWIN)
+#ifndef V8_ENABLE_SANDBOX
+  // Each WebAssembly memory then reserves 8 GiB, or 16 GiB if it is 64 bit, of
+  // address space. Under an address space limit a recording could fail a
+  // reservation which its replay doesn't, because those mappings aren't
+  // recorded, so a limited recording keeps the bounds checks. With the sandbox
+  // the memories are inside its reservation instead. getrlimit is recorded, so
+  // it is called whatever the driver returns, which isn't.
+  struct rlimit limit;
+  bool unlimited =
+      getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur == RLIM_INFINITY;
+#else
+  bool unlimited = true;
+#endif
+  enable = gRecordReplaySetSignalFaultCallback(
+               RecordReplayTryHandleWebAssemblyTrap) &&
+           unlimited;
+#endif
+  if (!RecordReplayValue("EnableWebAssemblyTrapHandler", enable)) {
+    return false;
+  }
+  return V8::EnableWebAssemblyTrapHandler(/*use_v8_signal_handler=*/false);
+}
+
+extern "C" DLLEXPORT bool V8RecordReplayEnableWebAssemblyTrapHandler() {
+  return recordreplay::EnableWebAssemblyTrapHandler();
 }
 
 extern "C" void V8RecordReplayAddMetadata(const char* jsonString) {

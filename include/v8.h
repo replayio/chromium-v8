@@ -161,6 +161,11 @@ static bool AllowSideEffects();
 // regularly, so replay hang detection sees the process is busy.
 static void NotifyActivity();
 
+// Enables the WebAssembly trap handler when recording or replaying, with the
+// recorder's driver offering faults to V8 in place of a signal handler of its
+// own. Returns whether it is enabled, which a replay takes from its recording.
+static bool EnableWebAssemblyTrapHandler();
+
 static int NewDependencyGraphNode(const char* json);
 static void AddDependencyGraphEdge(int source, int target, const char* json);
 static void BeginDependencyExecution(int node);
