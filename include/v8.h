@@ -124,6 +124,9 @@ static void AssertBytes(const char* why, const void* buf, size_t size);
 static bool AreAssertsDisabled();
 
 static uintptr_t RecordReplayValue(const char* why, uintptr_t v);
+// For a value which is almost always zero: the recording holds only the
+// non-zero ones, so a zero costs almost nothing.
+static uintptr_t RecordReplaySparseValue(const char* why, uintptr_t v);
 static void RecordReplayBytes(const char* why, void* buf, size_t size);
 static void RecordReplayString(const char* why, std::string& str);
 

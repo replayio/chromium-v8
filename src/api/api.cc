@@ -12575,6 +12575,7 @@ typedef char* (CommandCallbackRaw)(const char* params);
         (const char* feature, const char* subfeature), bool, true)            \
   Macro(RecordReplayHadMismatch, (), bool, false)                             \
   Macro(RecordReplayValue, (const char* why, uintptr_t v), uintptr_t, v)      \
+  Macro(RecordReplaySparseValue, (const char* why, uintptr_t v), uintptr_t, v)\
   Macro(RecordReplayAreEventsDisallowed, (), bool, false)                     \
   Macro(RecordReplayAreEventsPassedThrough, (), bool, false)                  \
   Macro(RecordReplayAreAssertsDisabled, (), bool, false)                      \
@@ -13386,6 +13387,13 @@ extern "C" DLLEXPORT bool V8RecordReplayAreAssertsDisabled() {
 uintptr_t recordreplay::RecordReplayValue(const char* why, uintptr_t v) {
   if (IsRecordingOrReplaying("values", why)) {
     return gRecordReplayValue(why, v);
+  }
+  return v;
+}
+
+uintptr_t recordreplay::RecordReplaySparseValue(const char* why, uintptr_t v) {
+  if (IsRecordingOrReplaying("values", why)) {
+    return gRecordReplaySparseValue(why, v);
   }
   return v;
 }
