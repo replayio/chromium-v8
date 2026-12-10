@@ -117,6 +117,9 @@ static void Trace(const char* format, ...);
 static void Crash(const char* format, ...);
 static bool HadMismatch();
 static bool HasAsserts();
+// Assert text starts with a static label without whitespace, such as
+// "Class::Method.step", followed by space-separated values, written key=value
+// where a value needs a name. Why strings follow the same label rules.
 static void AssertRaw(const char* format, ...);
 static void Assert(const char* format, ...);
 static void AssertMaybeEventsDisallowed(const char* format, ...);
@@ -192,7 +195,7 @@ struct AutoDependencyExecution {
   }
 };
 
-static void BeginAssertBufferAllocations(const char* issueLabel = "");
+static void BeginAssertBufferAllocations();
 static void EndAssertBufferAllocations();
 
 struct AutoOrderedLock {
@@ -201,6 +204,8 @@ struct AutoOrderedLock {
   int id_;
 };
 
+// Asserts the message when constructed and its label with ".Done" appended
+// when destroyed, unless events are disallowed.
 struct AutoAssertMaybeEventsDisallowed {
   AutoAssertMaybeEventsDisallowed(const char* format, ...);
   ~AutoAssertMaybeEventsDisallowed();
@@ -209,7 +214,6 @@ struct AutoAssertMaybeEventsDisallowed {
 
 struct AssertBufferAllocationState {
   size_t enabled = 0;
-  std::string issueLabel = "";
 };
 
 
@@ -221,7 +225,7 @@ struct AssertBufferAllocationState {
 struct AutoAssertBufferAllocations {
   static AssertBufferAllocationState* GetState();
 
-  AutoAssertBufferAllocations(const char* issueLabel = "");
+  AutoAssertBufferAllocations();
   ~AutoAssertBufferAllocations();
 };
 

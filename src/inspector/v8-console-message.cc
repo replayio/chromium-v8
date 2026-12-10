@@ -629,7 +629,7 @@ void V8ConsoleMessageStorage::addMessage(
 
   TraceV8ConsoleMessageEvent(message->origin(), message->type());
 
-  v8::recordreplay::Assert("[RUN-1596] V8ConsoleMessageStorage::addMessage #1");
+  v8::recordreplay::Assert("V8ConsoleMessageStorage::addMessage.1");
 
   inspector->forEachSession(
       contextGroupId, [&message](V8InspectorSessionImpl* session) {
@@ -639,7 +639,7 @@ void V8ConsoleMessageStorage::addMessage(
         session->runtimeAgent()->messageAdded(message.get());
       });
 
-  v8::recordreplay::Assert("[RUN-1596] V8ConsoleMessageStorage::addMessage #2");
+  v8::recordreplay::Assert("V8ConsoleMessageStorage::addMessage.2");
 
   // After notifying the inspector about the message, listeners will know about
   // the message contents if any commands are sent within RecordReplayOnConsoleMessage.

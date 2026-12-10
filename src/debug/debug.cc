@@ -4849,7 +4849,8 @@ int RecordReplayObjectId(v8::Isolate* v8_isolate, v8::Local<v8::Context> cx,
         if (id_value->IsInt32()) {
           int id = id_value.As<v8::Int32>()->Value();
           if (gRecordReplayAssertTrackedObjects) {
-            recordreplay::AssertMaybeEventsDisallowed("JS ReuseObjectId %d", id);
+            recordreplay::AssertMaybeEventsDisallowed("JS.ReuseObjectId %d",
+                                                      id);
           }
           return id;
         }
@@ -4864,7 +4865,7 @@ int RecordReplayObjectId(v8::Isolate* v8_isolate, v8::Local<v8::Context> cx,
   int id = gNextObjectId++;
 
   if (gRecordReplayAssertTrackedObjects) {
-    recordreplay::AssertMaybeEventsDisallowed("JS NewObjectId %d", id);
+    recordreplay::AssertMaybeEventsDisallowed("JS.NewObjectId %d", id);
   }
 
   Local<Value> id_value = v8::Integer::New(v8_isolate, id);

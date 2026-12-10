@@ -427,9 +427,7 @@ Maybe<uint8_t*> ValueSerializer::ReserveRawBytes(size_t bytes) {
       recordreplay::AutoAssertBufferAllocations::GetState();
     if (bufferAssertsState) {
       recordreplay::Diagnostic("ValueSerializer::ReserveRawBytes");
-      recordreplay::Assert("[%s] ValueSerializer::ReserveRawBytes %zu",
-        bufferAssertsState->issueLabel.c_str(),
-        bytes);
+      recordreplay::Assert("ValueSerializer::ReserveRawBytes %zu", bytes);
     }
   }
   size_t old_size = buffer_size_;
@@ -485,7 +483,7 @@ void ValueSerializer::WriteUint64(uint64_t value) {
 
 std::pair<uint8_t*, size_t> ValueSerializer::Release() {
   REPLAY_ASSERT_MAYBE_EVENTS_DISALLOWED(
-    "[TT-1403] V8ScriptValueSerializer::Serialize %zu", buffer_size_);
+      "V8ScriptValueSerializer::Serialize %zu", buffer_size_);
   auto result = std::make_pair(buffer_, buffer_size_);
   buffer_ = nullptr;
   buffer_size_ = 0;

@@ -788,7 +788,7 @@ void WasmStreamingCallbackForTesting(
 
   std::shared_ptr<v8::WasmStreaming> streaming =
       v8::WasmStreaming::Unpack(info.GetIsolate(), info.DataV2());
-  REPLAY_ASSERT("WasmStreamingCallbackForTesting use_count %ld",
+  REPLAY_ASSERT("WasmStreamingCallbackForTesting use_count=%ld",
                 streaming.use_count());
 
   // We don't check the buffer length up front, to allow d8 to test that the
@@ -810,7 +810,7 @@ void WasmStreamingPromiseFailedCallback(
   DCHECK(i::ValidateCallbackInfo(info));
   std::shared_ptr<v8::WasmStreaming> streaming =
       v8::WasmStreaming::Unpack(info.GetIsolate(), info.DataV2());
-  REPLAY_ASSERT("WasmStreamingPromiseFailedCallback use_count %ld",
+  REPLAY_ASSERT("WasmStreamingPromiseFailedCallback use_count=%ld",
                 streaming.use_count());
   streaming->Abort(info[0]);
 }

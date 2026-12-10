@@ -1511,10 +1511,9 @@ RUNTIME_FUNCTION(Runtime_RecordReplayAssertValue) {
 
   std::string contents = RecordReplayBasicValueContents(value);
 
-  REPLAY_ASSERT(
-      "JS %s Value=%s PC=%zu scriptId=%d @%s", site.desc_.c_str(),
-      contents.c_str(), *gProgressCounter, script->id(),
-      site.location_.c_str());
+  REPLAY_ASSERT("JS.%s Value=%s PC=%zu scriptId=%d at=%s", site.desc_.c_str(),
+                contents.c_str(), *gProgressCounter, script->id(),
+                site.location_.c_str());
 
   if ((RecordReplayMustNotRunUserFunction(function->shared())) ||
       (recordreplay::IsReplaying() && recordreplay::HadMismatch())) {

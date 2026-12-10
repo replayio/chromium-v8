@@ -2858,7 +2858,7 @@ DirectHandle<JSMessageObject> Isolate::CreateMessageOrAbort(
 Tagged<Object> Isolate::Throw(Tagged<Object> raw_exception,
                               MessageLocation* location,
                               bool is_stack_overflow) {
-  recordreplay::AssertMaybeEventsDisallowed("[RUN-885] Isolate::ThrowInternal");
+  recordreplay::AssertMaybeEventsDisallowed("Isolate::ThrowInternal");
 
   if (has_exception()) {
     // A termination exception may have been thrown while preparing
@@ -8121,7 +8121,7 @@ void Isolate::OnTerminationDuringRunMicrotasks() {
 void Isolate::SetPromiseRejectCallback(PromiseRejectCallback callback) {
   promise_reject_callback_ = callback;
 
-  recordreplay::Assert("[TT-1029-1030] Isolate::SetPromiseRejectCallback %d",
+  recordreplay::Assert("Isolate::SetPromiseRejectCallback %d",
                        !!promise_reject_callback_);
 }
 
@@ -8129,9 +8129,7 @@ void Isolate::ReportPromiseReject(DirectHandle<JSPromise> promise,
                                   DirectHandle<Object> value,
                                   v8::PromiseRejectEvent event) {
   v8::recordreplay::AssertMaybeEventsDisallowed(
-    "[TT-1029-1030] Isolate::ReportPromiseReject %d",
-    !!promise_reject_callback_
-  );
+      "Isolate::ReportPromiseReject %d", !!promise_reject_callback_);
 
   if (promise_reject_callback_ == nullptr) return;
   promise_reject_callback_(v8::PromiseRejectMessage(
