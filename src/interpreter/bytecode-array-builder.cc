@@ -840,7 +840,7 @@ BytecodeArrayBuilder& BytecodeArrayBuilder::LoadGlobal(const AstRawString* name,
       OutputLdaGlobal(name_index, feedback_slot);
       break;
   }
-  RecordReplayAssertValue(std::string("LoadGlobal " + name->to_string()));
+  RecordReplayAssertValue(std::string("LoadGlobal." + name->to_string()));
   return *this;
 }
 
@@ -916,7 +916,7 @@ BytecodeArrayBuilder& BytecodeArrayBuilder::LoadLookupSlot(
       OutputLdaLookupSlot(name_index);
       break;
   }
-  RecordReplayAssertValue(std::string("LoadLookupSlot " + name->to_string()));
+  RecordReplayAssertValue(std::string("LoadLookupSlot." + name->to_string()));
   return *this;
 }
 
@@ -973,7 +973,7 @@ BytecodeArrayBuilder& BytecodeArrayBuilder::LoadNamedProperty(
     Register object, const AstRawString* name, int feedback_slot) {
   size_t name_index = GetConstantPoolEntry(name);
   OutputGetNamedProperty(object, name_index, feedback_slot);
-  RecordReplayAssertValue(std::string("GetNamedProperty ") + name->to_string());
+  RecordReplayAssertValue(std::string("GetNamedProperty.") + name->to_string());
   return *this;
 }
 
@@ -1071,7 +1071,7 @@ BytecodeArrayBuilder& BytecodeArrayBuilder::SetNamedProperty(
 BytecodeArrayBuilder& BytecodeArrayBuilder::SetNamedProperty(
     Register object, const AstRawString* name, int feedback_slot,
     LanguageMode language_mode) {
-  RecordReplayAssertValue(std::string("SetNamedProperty " + name->to_string()));
+  RecordReplayAssertValue(std::string("SetNamedProperty." + name->to_string()));
 
   size_t name_index = GetConstantPoolEntry(name);
   return SetNamedProperty(object, name_index, feedback_slot, language_mode);
@@ -1079,7 +1079,8 @@ BytecodeArrayBuilder& BytecodeArrayBuilder::SetNamedProperty(
 
 BytecodeArrayBuilder& BytecodeArrayBuilder::DefineNamedOwnProperty(
     Register object, const AstRawString* name, int feedback_slot) {
-  RecordReplayAssertValue(std::string("DefineNamedOwnProperty " + name->to_string()));
+  RecordReplayAssertValue(
+      std::string("DefineNamedOwnProperty." + name->to_string()));
   size_t name_index = GetConstantPoolEntry(name);
   // Ensure that the store operation is in sync with the IC slot kind.
   DCHECK_EQ(

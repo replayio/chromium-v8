@@ -83,7 +83,7 @@ BUILTIN(GlobalUnescape) {
 // ES6 section 18.2.1 eval (x)
 BUILTIN(GlobalEval) {
   // https://linear.app/replay/issue/RUN-544
-  recordreplay::Assert("BUILTIN(GlobalEval) Start");
+  recordreplay::Assert("BUILTIN(GlobalEval).Start");
 
   HandleScope scope(isolate);
   Handle<Object> x = args.atOrUndefined(isolate, 1);
@@ -92,7 +92,7 @@ BUILTIN(GlobalEval) {
   if (!Builtins::AllowDynamicFunction(isolate, target, target_global_proxy)) {
     isolate->CountUsage(v8::Isolate::kFunctionConstructorReturnedUndefined);
     // https://linear.app/replay/issue/RUN-544
-    recordreplay::Assert("BUILTIN(GlobalEval) #1");
+    recordreplay::Assert("BUILTIN(GlobalEval).1");
     return ReadOnlyRoots(isolate).undefined_value();
   }
 
@@ -106,7 +106,7 @@ BUILTIN(GlobalEval) {
           isolate, direct_handle(target->native_context(), isolate), x);
   if (unhandled_object) {
     // https://linear.app/replay/issue/RUN-544
-    recordreplay::Assert("BUILTIN(GlobalEval) #2");
+    recordreplay::Assert("BUILTIN(GlobalEval).2");
     return *x;
   }
 
@@ -118,7 +118,7 @@ BUILTIN(GlobalEval) {
           NO_PARSE_RESTRICTION, kNoSourcePosition));
 
   // https://linear.app/replay/issue/RUN-544
-  recordreplay::Assert("BUILTIN(GlobalEval) #3");
+  recordreplay::Assert("BUILTIN(GlobalEval).3");
 
   RETURN_RESULT_OR_FAILURE(
       isolate, Execution::Call(isolate, function, target_global_proxy, {}));

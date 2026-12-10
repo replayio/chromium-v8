@@ -2102,11 +2102,10 @@ MaybeLocal<Value> Script::Run(Local<Context> context,
 
   // TODO: IsInReplayCode (RUN-1502)
   v8::recordreplay::AssertMaybeEventsDisallowed(
-    "JS Script::Run %d",
-    IsScript(fun->shared()->script())
-      ? i::Cast<i::Script>(fun->shared()->script())->id()
-      : 0
-  );
+      "JS.Script::Run %d",
+      IsScript(fun->shared()->script())
+          ? i::Cast<i::Script>(fun->shared()->script())->id()
+          : 0);
 
   i::DirectHandle<i::Object> receiver = i_isolate->global_proxy();
   // TODO(cbruni, chromium:1244145): Remove once migrated to the context.
@@ -2491,7 +2490,7 @@ MaybeLocal<Promise> Module::Evaluate(Local<Context> context) {
   // TODO: IsInReplayCode (RUN-1502)
   // A synthetic module has no script.
   v8::recordreplay::AssertMaybeEventsDisallowed(
-      "JS Module::Evaluate %d", IsSourceTextModule() ? ScriptId() : 0);
+      "JS.Module::Evaluate %d", IsSourceTextModule() ? ScriptId() : 0);
 
   auto i_isolate = i::Isolate::Current();
   TRACE_EVENT_CALL_STATS_SCOPED(i_isolate, "v8", "V8.Execute");
@@ -5834,9 +5833,8 @@ MaybeLocal<Value> Object::CallAsFunction(Local<Context> context,
 
   // TODO: IsInReplayCode (RUN-1502)
   v8::recordreplay::AssertMaybeEventsDisallowed(
-    "JS Object::CallAsFunction %d",
-    IsCodeLike(reinterpret_cast<v8::Isolate*>(i_isolate))
-  );
+      "JS.Object::CallAsFunction %d",
+      IsCodeLike(reinterpret_cast<v8::Isolate*>(i_isolate)));
 
   return api_scope.EscapeMaybe(
       Utils::ToMaybeLocal(i::Execution::Call(i_isolate, self, recv_obj, args)));
@@ -5856,9 +5854,8 @@ MaybeLocal<Value> Object::CallAsConstructor(Local<Context> context, int argc,
 
   // TODO: IsInReplayCode (RUN-1502)
   v8::recordreplay::AssertMaybeEventsDisallowed(
-    "JS Object::CallAsConstructor %d",
-    IsCodeLike(reinterpret_cast<v8::Isolate*>(i_isolate))
-  );
+      "JS.Object::CallAsConstructor %d",
+      IsCodeLike(reinterpret_cast<v8::Isolate*>(i_isolate)));
 
   return api_scope.EscapeMaybe(
       Utils::ToMaybeLocal(i::Execution::New(i_isolate, self, self, args)));
@@ -5934,9 +5931,7 @@ MaybeLocal<v8::Value> Function::Call(v8::Isolate* isolate,
   // TODO: IsInReplayCode (RUN-1502)
   // [PRO-1417] column is omitted because our instrumentation engine shifts columns but it shouldn't shift line numbers
   v8::recordreplay::AssertMaybeEventsDisallowed(
-    "JS Function::Call %d %d",
-    ScriptId(), GetScriptLineNumber()
-  );
+      "JS.Function::Call %d %d", ScriptId(), GetScriptLineNumber());
 
   return api_scope.EscapeMaybe(
       Utils::ToMaybeLocal(i::Execution::Call(i_isolate, self, recv_obj, args)));
@@ -9158,7 +9153,7 @@ void Promise::MarkAsHandled() {
     i_isolate->ReportPromiseReject(promise, i::DirectHandle<i::Object>(),
                                    v8::kPromiseHandlerAddedAfterReject);
   }
-  recordreplay::Assert("[TT-1029-1030] Promise::MarkAsHandled");
+  recordreplay::Assert("Promise::MarkAsHandled");
   promise->set_has_handler(true);
 }
 
@@ -11677,7 +11672,7 @@ void String::ValueView::CheckOneByte(bool is_one_byte) const {
       }                                                                       \
       auto message = Utils::OpenDirectHandle(*raw_message);                   \
       std::unique_ptr<char[]> message_str = message->ToCString();             \
-      recordreplay::AssertMaybeEventsDisallowed("CreateException %s %s", #NAME, message_str.get()); \
+      recordreplay::AssertMaybeEventsDisallowed("CreateException." #NAME " %s", message_str.get()); \
       i::DirectHandle<i::JSFunction> constructor =                            \
           i_isolate->name##_function();                                       \
       error = *i_isolate->factory()->NewError(constructor, message, options); \
@@ -14421,8 +14416,7 @@ extern "C" DLLEXPORT void V8RecordReplayExitReplayCode() {
   recordreplay::ExitReplayCode();
 }
 
-
-extern "C" DLLEXPORT void V8RecordReplayBeginAssertBufferAllocations(const char* issueLabel) {
+extern "C" DLLEXPORT void V8RecordReplayBeginAssertBufferAllocations() {
   if (!recordreplay::IsRecordingOrReplaying() || recordreplay::AreAssertsDisabled()) {
     return;
   }
@@ -14431,7 +14425,6 @@ extern "C" DLLEXPORT void V8RecordReplayBeginAssertBufferAllocations(const char*
   
   if (!state) {
     state = new recordreplay::AssertBufferAllocationState;
-    state->issueLabel = issueLabel;
     base::Thread::SetThreadLocal(gAssertBufferAllocationStateLSKey,
       reinterpret_cast<void*>(state)
     );
@@ -14453,6 +14446,13 @@ extern "C" DLLEXPORT void V8RecordReplayEndAssertBufferAllocations() {
   }
 }
 
+// The closing assert extends the opening one's label, which ends at the first
+// space, so the pair stays distinguishable by label alone.
+static std::string DoneLabel(const std::string& msg) {
+  std::string done = msg;
+  done.insert(std::min(done.find(' '), done.size()), ".Done");
+  return done;
+}
 
 recordreplay::AutoAssertMaybeEventsDisallowed::AutoAssertMaybeEventsDisallowed(
     const char* format, ...) {
@@ -14473,7 +14473,7 @@ recordreplay::AutoAssertMaybeEventsDisallowed::AutoAssertMaybeEventsDisallowed(
 
 recordreplay::AutoAssertMaybeEventsDisallowed::~AutoAssertMaybeEventsDisallowed() {
   if (HasAsserts() && !AreEventsDisallowed("AutoAssertMaybeEventsDisallowed")) {
-    recordreplay::Assert("%s", msg_.c_str());
+    recordreplay::Assert("%s", DoneLabel(msg_).c_str());
   }
 }
 
@@ -14484,8 +14484,8 @@ recordreplay::AssertBufferAllocationState* recordreplay::AutoAssertBufferAllocat
   );
 }
 
-recordreplay::AutoAssertBufferAllocations::AutoAssertBufferAllocations(const char* issueLabel) {
-  V8RecordReplayBeginAssertBufferAllocations(issueLabel);
+recordreplay::AutoAssertBufferAllocations::AutoAssertBufferAllocations() {
+  V8RecordReplayBeginAssertBufferAllocations();
 }
 
 recordreplay::AutoAssertBufferAllocations::~AutoAssertBufferAllocations() {

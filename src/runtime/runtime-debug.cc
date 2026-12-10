@@ -1459,11 +1459,24 @@ typedef std::vector<AssertionSite*> AssertionSiteVector;
 static AssertionSiteVector* gAssertionSites;
 static base::Mutex* gAssertionSitesMutex;
 
+// The description becomes the JS value assert's label, which must not contain
+// whitespace, while property names can.
+static std::string AssertValueSiteLabel(const std::string& desc) {
+  std::string label = desc;
+  for (char& c : label) {
+    if (isspace(static_cast<unsigned char>(c))) {
+      c = '_';
+    }
+  }
+  return label;
+}
+
 int RegisterAssertValueSite(const std::string& desc, int source_position) {
   base::MutexGuard lock(gAssertionSitesMutex);
 
   int index = (int)gAssertionSites->size();
-  gAssertionSites->push_back(new AssertionSite({ desc, source_position, "" }));
+  gAssertionSites->push_back(
+      new AssertionSite({AssertValueSiteLabel(desc), source_position, ""}));
   return index + BytecodeSiteOffset;
 }
 
@@ -1511,10 +1524,9 @@ RUNTIME_FUNCTION(Runtime_RecordReplayAssertValue) {
 
   std::string contents = RecordReplayBasicValueContents(value);
 
-  REPLAY_ASSERT(
-      "JS %s Value=%s PC=%zu scriptId=%d @%s", site.desc_.c_str(),
-      contents.c_str(), *gProgressCounter, script->id(),
-      site.location_.c_str());
+  REPLAY_ASSERT("JS.%s Value=%s PC=%zu scriptId=%d at=%s", site.desc_.c_str(),
+                contents.c_str(), *gProgressCounter, script->id(),
+                site.location_.c_str());
 
   if ((RecordReplayMustNotRunUserFunction(function->shared())) ||
       (recordreplay::IsReplaying() && recordreplay::HadMismatch())) {
