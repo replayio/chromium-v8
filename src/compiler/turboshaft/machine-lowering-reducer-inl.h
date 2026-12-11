@@ -3276,6 +3276,7 @@ class MachineLoweringReducer : public Next {
                                     V<Any> value,
                                     ExternalArrayType array_type) {
     V<WordPtr> data_ptr = BuildTypedArrayDataPointer(base, external);
+    value = V<Any>::Cast(__ RecordReplayCanonicalizeNaN(value, array_type));
 
     // Perform the actual typed element access.
     __ StoreArrayBufferElement(
