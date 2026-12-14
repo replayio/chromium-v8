@@ -4578,8 +4578,6 @@ MaybeDirectHandle<JSFunction> Compiler::GetWrappedFunction(
     }
     script = NewScript(isolate, &parse_info, source, script_details,
                        NOT_NATIVES_CODE);
-    RecordReplaySetWrappedScriptOuterScopeInfo(isolate, script->id(),
-                                               maybe_outer_scope_info);
 
     DirectHandle<SharedFunctionInfo> top_level;
     maybe_result = v8::internal::CompileToplevel(&parse_info, script,
@@ -4587,6 +4585,8 @@ MaybeDirectHandle<JSFunction> Compiler::GetWrappedFunction(
                                                  isolate, &is_compiled_scope);
     if (maybe_result.is_null()) isolate->ReportPendingMessages();
     ASSIGN_RETURN_ON_EXCEPTION(isolate, top_level, maybe_result);
+    RecordReplaySetWrappedScriptOuterScopeInfo(isolate, script->id(),
+                                               maybe_outer_scope_info);
 
     SharedFunctionInfo::ScriptIterator infos(isolate, *script);
     for (Tagged<SharedFunctionInfo> info = infos.Next(); !info.is_null();

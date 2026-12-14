@@ -3757,6 +3757,8 @@ static void DecodeLocationProperty(Isolate* isolate, Handle<Object> params,
 // The scope info of the innermost context extension each wrapped script was
 // compiled in, for the scripts that have any. These only describe `with`
 // scopes, so they hold neither the extension objects nor any names.
+// Scripts from a code cache are missing here: no CompileFunction caller in
+// Chromium passes one.
 static std::unordered_map<int, IndirectHandle<ScopeInfo>>*
     gRecordReplayWrappedScriptOuterScopeInfos;
 
