@@ -9,8 +9,13 @@
 #include "include/v8-internal.h"
 #include "include/v8-persistent-handle.h"
 #include "src/base/platform/mutex.h"
+#include "src/handles/handles.h"
 
 namespace v8 {
+namespace internal {
+class WeakFixedArray;
+}  // namespace internal
+
 namespace replayio {
 
 class ReplayGCPollParticipant;
@@ -59,8 +64,8 @@ class ReplayIsolateData {
   std::unordered_map<int, std::unique_ptr<ReplayGCRelease>>& gc_releases() {
     return gc_releases_;
   }
-  // While recording, the ids the GC collected which the recording does not
-  // describe yet. Guarded by the mutex, as a sweeper thread can add one.
+  // Collections and cancellations waiting for the next poll. Guarded by
+  // the mutex, as a sweeper thread can report a collection.
   base::Mutex& collected_gc_releases_mutex() {
     return collected_gc_releases_mutex_;
   }
@@ -112,19 +117,22 @@ class ReplayIsolateData {
     return next_weak_ref_id_++;
   }
   bool has_tracked_weak_refs() const { return has_tracked_weak_refs_; }
+  bool IsKnownWeakRefId(int id) const {
+    return id > 0 && id < next_weak_ref_id_;
+  }
 
   // While recording, ids of tracked WeakRefs whose target the GC cleared and
   // which the recording does not describe yet.
   std::vector<int>& cleared_weak_refs() { return cleared_weak_refs_; }
 
-  // While replaying, the location of a global handle to a WeakArrayList of the
-  // tracked WeakRefs, or null before the first one.
-  internal::Address* tracked_weak_refs_location() const {
-    return tracked_weak_refs_location_;
-  }
-  void set_tracked_weak_refs_location(internal::Address* location) {
-    tracked_weak_refs_location_ = location;
-  }
+  // Each block is a global handle to a WeakFixedArray. Empty blocks can go
+  // away without changing the recording's ids for the remaining WeakRefs.
+  struct WeakRefIndex {
+    using Block = internal::Handle<internal::WeakFixedArray>;
+    std::unordered_map<int, Block> blocks;
+    size_t sweep_at = 1;
+  };
+  WeakRefIndex& weak_ref_index() { return weak_ref_index_; }
 
  private:
   std::vector<ReplayGCPollParticipant*> gc_poll_participants_;
@@ -174,7 +182,7 @@ class ReplayIsolateData {
   // ClearKeptObjects poll records a value at every microtask checkpoint.
   bool has_tracked_weak_refs_ = false;
   std::vector<int> cleared_weak_refs_;
-  internal::Address* tracked_weak_refs_location_ = nullptr;
+  WeakRefIndex weak_ref_index_;
 };
 
 }  // namespace replayio
