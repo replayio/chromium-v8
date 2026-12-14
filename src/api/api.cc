@@ -14355,18 +14355,13 @@ ForEachRecordReplaySymbolVoid(LoadRecordReplaySymbolVoid)
   // Which tier a function runs in isn't the same when recording and replaying
   // (compile jobs finish at other times, the collector flushes code, and a
   // replay discards code where the recording didn't), so what tiering does on
-  // the main thread must not be recorded. TurboFan's jobs are only queued with
-  // events disallowed (Compiler::CompileOptimized) and baseline code is
-  // compiled on the main thread, as in Replay's V8 10.8, which ran no other
-  // tier. Maglev and concurrent Sparkplug are on by default since. Each keeps
-  // a job on the embedder's thread pool, whose locks are recorded, and tells
-  // it of work with events allowed: Maglev when finished jobs are finalized
-  // from the interrupt its worker requests, Sparkplug whenever a batch of
-  // functions is due. Sparkplug's job also compiles on a recorded thread that
-  // the collector has to stop. So both compile on the thread that asks for
-  // the code instead, Maglev inside Compiler::CompileOptimized's disallowed
-  // events: its concurrent dispatcher is disabled (see
-  // MaglevConcurrentDispatcher's constructor).
+  // the main thread must not be recorded. TurboFan and Maglev queue jobs
+  // with events disallowed in Compiler::CompileOptimized and CompileOptimizedOSR.
+  // Maglev's install interrupt also queues jobs for destruction with
+  // events disallowed while recording. Replay compiles Maglev synchronously.
+  //
+  // Sparkplug queues batches with events allowed, so its job would compile
+  // on a recorded thread that the collector has to stop.
   RecordReplayTurnOffFlag(i::v8_flags.concurrent_sparkplug);
 
   // A default derived constructor (`class B extends A {}`) is a function like
