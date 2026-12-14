@@ -12820,6 +12820,7 @@ void RecordReplayOnExceptionUnwind(Isolate* isolate) {
 }
 
 uint64_t* gProgressCounter;
+void* gRecordReplayActivityRequests;
 
 extern "C" uint64_t* V8RecordReplayGetProgressCounter() {
   return gProgressCounter;
@@ -14304,6 +14305,12 @@ ForEachRecordReplaySymbolVoid(LoadRecordReplaySymbolVoid)
   gAssertBufferAllocationStateLSKey = base::Thread::CreateThreadLocalKey();
 
   i::gProgressCounter = gRecordReplayProgressCounter();
+  if (IsReplaying()) {
+    void* (*activity_requests)();
+    RecordReplayLoadSymbol(handle, "RecordReplayActivityRequests",
+                           activity_requests);
+    i::gRecordReplayActivityRequests = activity_requests();
+  }
 
   gRecordReplaySetChangeInstrumentCallback(i::RecordReplayChangeInstrument);
   gRecordReplaySetProgressCallback(i::RecordReplaySetTargetProgress);

@@ -2707,6 +2707,12 @@ const Operator* SimplifiedOperatorBuilder::DateNow() {
                                0, 1, 1, 1, 1, 0);
 }
 
+const Operator* SimplifiedOperatorBuilder::RecordReplayCheckActivity() {
+  return zone()->New<Operator>(IrOpcode::kRecordReplayCheckActivity,
+                               Operator::kNoThrow, "RecordReplayCheckActivity",
+                               2, 1, 0, 1, 1, 0);
+}
+
 const Operator* SimplifiedOperatorBuilder::IncrementAndCheckProgressCounter() {
   // The value inputs are the frame state for after the progress bytecode,
   // where the call at the target progress lazily deoptimizes to, and the

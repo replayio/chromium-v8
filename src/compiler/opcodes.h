@@ -505,6 +505,7 @@
   V(FastApiCall)                            \
   V(FindOrderedHashMapEntry)                \
   V(FindOrderedHashMapEntryForInt32Key)     \
+  V(RecordReplayCheckActivity)              \
   V(IncrementAndCheckProgressCounter)       \
   V(ReplayDecrementJsFrameDepth)            \
   V(FindOrderedHashSetEntry)                \
