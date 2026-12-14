@@ -181,9 +181,7 @@ static bool DependencyGraphEnabled();
 // Whether dependency graph instrumentation runs, on this thread: the main
 // thread, when the recording was made with the dependency-graph feature. This
 // is recorded, so it is the same when recording and replaying, and code may
-// change its behavior on it: it forces the isolate promise hook, which selects
-// promise builtin paths (TT-1361). It holds whenever DependencyGraphEnabled
-// does.
+// change its behavior on it. It holds whenever DependencyGraphEnabled does.
 static bool DependencyGraphInstrumented();
 
 struct AutoDependencyExecution {

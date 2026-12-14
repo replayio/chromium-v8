@@ -13710,8 +13710,8 @@ static bool gDependencyGraphEnabled;
 static bool gDependencyGraphReportsPromises;
 
 static void InitializeDependencyGraph() {
-  // Recorded: the flag selects promise builtin paths (TT-1361), and the driver
-  // can disable the feature when replaying only (REPLAYING_DISABLE_FEATURES).
+  // Recorded, as the driver can disable the feature when replaying only
+  // (REPLAYING_DISABLE_FEATURES).
   bool dependency_graph = recordreplay::FeatureEnabled("dependency-graph");
   gDependencyGraphInstrumented =
       recordreplay::IsRecordingOrReplaying() &&

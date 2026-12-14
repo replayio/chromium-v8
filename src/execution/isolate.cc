@@ -6889,7 +6889,7 @@ bool Isolate::Init(SnapshotData* startup_snapshot_data,
   // Force the promise hook once the roots exist, so that the promise hook
   // protector is invalidated with it: optimized code must not inline promise
   // operations that skip the hook.
-  if (recordreplay::DependencyGraphInstrumented()) {
+  if (RecordReplayReportsPromises()) {
     PromiseHookStateUpdated();
   }
 
@@ -7495,9 +7495,13 @@ void Isolate::UpdatePromiseHookProtector() {
 }
 
 void Isolate::PromiseHookStateUpdated() {
+  // The promise hook is forced only while promises are reported, so promises
+  // keep their fast paths while recording. A replay then takes other builtin
+  // paths than the recording did, which must not differ in recorded events or
+  // in what the program observes.
   promise_hook_flags_ =
       (promise_hook_flags_ & PromiseHookFields::HasContextPromiseHook::kMask) |
-      PromiseHookFields::HasIsolatePromiseHook::encode(promise_hook_ || recordreplay::DependencyGraphInstrumented()) |
+      PromiseHookFields::HasIsolatePromiseHook::encode(promise_hook_ || RecordReplayReportsPromises()) |
       PromiseHookFields::HasAsyncEventDelegate::encode(async_event_delegate_) |
       PromiseHookFields::IsDebugActive::encode(debug()->is_active());
 
@@ -7978,7 +7982,7 @@ void Isolate::RunPromiseHook(PromiseHookType type,
   if (RecordReplayReportsPromises()) {
     RecordReplayOnPromiseHook(this, type, promise, parent);
   }
-  DCHECK(promise_hook_ || recordreplay::DependencyGraphInstrumented());
+  DCHECK(promise_hook_ || RecordReplayReportsPromises());
   if (!promise_hook_) return;
   promise_hook_(type, v8::Utils::ToLocal(promise), v8::Utils::ToLocal(parent));
 }
