@@ -80,6 +80,9 @@ extern int gReplaceSourceContentsScriptId;
 extern bool gReplaceSourceContentsInstrumented;
 extern bool gReplaceSourceContentsAssertValues;
 extern void MarkRecordReplayReplacedScript(int script_id);
+extern void RecordReplaySetWrappedScriptOuterScopeInfo(
+    Isolate* isolate, int script_id,
+    MaybeDirectHandle<ScopeInfo> maybe_outer_scope_info);
 extern bool RecordReplayIsDisallowedScriptId(int script_id);
 
 extern MaybeHandle<String>
@@ -3353,6 +3356,16 @@ MaybeHandle<SharedFunctionInfo> Compiler::CompileToplevel(
 }
 
 // static
+MaybeHandle<SharedFunctionInfo> Compiler::RecordReplayCompileToplevel(
+    ParseInfo* parse_info, Handle<Script> script,
+    MaybeDirectHandle<ScopeInfo> maybe_outer_scope_info, Isolate* isolate,
+    IsCompiledScope* is_compiled_scope) {
+  return v8::internal::CompileToplevel(parse_info, script,
+                                       maybe_outer_scope_info, isolate,
+                                       is_compiled_scope);
+}
+
+// static
 bool Compiler::FinalizeBackgroundCompileTask(BackgroundCompileTask* task,
                                              Isolate* isolate,
                                              ClearExceptionFlag flag) {
@@ -4565,6 +4578,8 @@ MaybeDirectHandle<JSFunction> Compiler::GetWrappedFunction(
     }
     script = NewScript(isolate, &parse_info, source, script_details,
                        NOT_NATIVES_CODE);
+    RecordReplaySetWrappedScriptOuterScopeInfo(isolate, script->id(),
+                                               maybe_outer_scope_info);
 
     DirectHandle<SharedFunctionInfo> top_level;
     maybe_result = v8::internal::CompileToplevel(&parse_info, script,
