@@ -8,6 +8,7 @@
 #include "src/heap/factory-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/js-weak-refs-inl.h"
+#include "src/objects/maybe-object-inl.h"
 #include "src/replay/replay-isolate-data.h"
 #include "src/replay/replayio.h"
 
@@ -20,6 +21,23 @@ namespace {
 
 bool Enabled() {
   return recordreplay::IsRecordingOrReplaying("weak-ref-collection");
+}
+
+constexpr int kBlockSize = 256;
+
+// Scan only when the index has doubled since the last sweep. This amortizes
+// the scan over new WeakRefs even when every block stays live.
+void SweepEmptyBlocks(ReplayIsolateData::WeakRefIndex& index) {
+  if (index.blocks.size() < index.sweep_at) return;
+  std::erase_if(index.blocks, [](const auto& entry) {
+    auto block = entry.second;
+    for (int slot = 0; slot < kBlockSize; ++slot) {
+      if (block->get(slot).IsWeak()) return false;
+    }
+    i::GlobalHandles::Destroy(block.location());
+    return true;
+  });
+  index.sweep_at = 2 * (index.blocks.size() + 1);
 }
 
 }  // namespace
@@ -35,27 +53,19 @@ void ReplayWeakRefs::OnConstruct(i::Isolate* isolate,
 
   if (!recordreplay::IsReplaying()) return;
 
-  // The ids are consecutive, so the WeakRef with a given id is at index
-  // id - 1. The list holds them weakly. It is allocated in old space, as a
-  // global handle whose object is replaced is not tracked for scavenges.
-  i::Handle<i::WeakArrayList> weak_refs;
-  i::Address* location = data->tracked_weak_refs_location();
-  if (location) {
-    weak_refs = i::Handle<i::WeakArrayList>(location);
-  } else {
-    weak_refs = isolate->factory()->empty_weak_array_list();
+  auto& index = data->weak_ref_index();
+  int number = (id - 1) / kBlockSize;
+  int slot = (id - 1) % kBlockSize;
+  if (slot == 0) {
+    SweepEmptyBlocks(index);
+    auto array = isolate->factory()->NewWeakFixedArray(kBlockSize,
+                                                       i::AllocationType::kOld);
+    auto block = isolate->global_handles()->Create(*array);
+    CHECK(index.blocks.emplace(number, block).second);
   }
-  CHECK_EQ(weak_refs->length().value(), static_cast<uint32_t>(id - 1));
-  weak_refs = i::WeakArrayList::EnsureSpace(isolate, weak_refs, id,
-                                            i::AllocationType::kOld);
-  weak_refs->Set(id - 1, i::MakeWeak(*weak_ref));
-  weak_refs->set_length(id);
-  if (location) {
-    *location = weak_refs->ptr();
-  } else {
-    data->set_tracked_weak_refs_location(
-        isolate->global_handles()->Create(*weak_refs).location());
-  }
+  auto it = index.blocks.find(number);
+  CHECK(it != index.blocks.end());
+  it->second->set(slot, i::MakeWeak(*weak_ref));
 }
 
 void ReplayWeakRefs::OnTargetCleared(i::Isolate* isolate,
@@ -74,15 +84,22 @@ void ReplayWeakRefs::TakeCleared(i::Isolate* isolate, std::vector<int>* ids) {
 
 void ReplayWeakRefs::ClearTargets(i::Isolate* isolate,
                                   const std::vector<int>& ids) {
-  i::Tagged<i::WeakArrayList> weak_refs = i::Cast<i::WeakArrayList>(
-      i::Tagged<i::Object>(
-          *isolate->replay_data()->tracked_weak_refs_location()));
+  ReplayIsolateData* data = isolate->replay_data();
+  const auto& blocks = data->weak_ref_index().blocks;
   for (int id : ids) {
+    CHECK(data->IsKnownWeakRefId(id));
+    // The replay's GC may have collected the WeakRef and the index may have
+    // already dropped its block.
+    auto it = blocks.find((id - 1) / kBlockSize);
+    if (it == blocks.end()) continue;
+    auto block = it->second;
+    int slot = (id - 1) % kBlockSize;
     i::Tagged<i::HeapObject> weak_ref;
-    // The replay's GC may have collected the WeakRef itself already.
-    if (weak_refs->Get(id - 1).GetHeapObjectIfWeak(&weak_ref)) {
+    if (block->get(slot).GetHeapObjectIfWeak(&weak_ref)) {
       i::Cast<i::JSWeakRef>(weak_ref)->set_target(
           i::ReadOnlyRoots(isolate).undefined_value());
+      // A cleared target never needs another lookup, even if its WeakRef lives.
+      block->set(slot, i::ClearedValue());
     }
   }
 }

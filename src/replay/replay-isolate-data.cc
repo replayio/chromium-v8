@@ -7,8 +7,8 @@ namespace v8 {
 namespace replayio {
 
 ReplayIsolateData::~ReplayIsolateData() {
-  if (tracked_weak_refs_location_) {
-    internal::GlobalHandles::Destroy(tracked_weak_refs_location_);
+  for (const auto& [number, block] : weak_ref_index_.blocks) {
+    internal::GlobalHandles::Destroy(block.location());
   }
 }
 
