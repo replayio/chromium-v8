@@ -73,19 +73,30 @@ TNode<Object> AsyncBuiltinsAssembler::Await(TNode<Context> context,
       },
       await_behavior);
 }
-void AsyncBuiltinsAssembler::BranchIfNonThenable(TNode<Context> context,
-                                                 TNode<Object> value,
-                                                 Label* if_non_thenable,
-                                                 Label* if_slow) {
+void AsyncBuiltinsAssembler::BranchIfNonThenable(
+    TNode<Context> context, TNode<Object> value, Label* if_non_thenable,
+    Label* if_slow, Label* if_record_replay_non_thenable) {
   // Fast-check that no promise hooks or debug machinery is active.
   TNode<Uint32T> promiseHookFlags = PromiseHookFlags();
+  Label if_instrumentation(this, Label::kDeferred);
   GotoIf(IsIsolatePromiseHookEnabledOrDebugIsActiveOrHasAsyncEventDelegate(
              promiseHookFlags),
-         if_slow);
+         &if_instrumentation);
 #ifdef V8_ENABLE_JAVASCRIPT_PROMISE_HOOKS
   GotoIf(IsContextPromiseHookEnabled(promiseHookFlags), if_slow);
 #endif
+  BranchIfNonThenableValue(context, value, if_non_thenable, if_slow);
 
+  BIND(&if_instrumentation);
+  GotoIfNot(RecordReplayOnlyReportsPromises(promiseHookFlags), if_slow);
+  BranchIfNonThenableValue(context, value, if_record_replay_non_thenable,
+                           if_slow);
+}
+
+void AsyncBuiltinsAssembler::BranchIfNonThenableValue(TNode<Context> context,
+                                                      TNode<Object> value,
+                                                      Label* if_non_thenable,
+                                                      Label* if_slow) {
   // Non-JSReceiver values (Smis, strings, etc.) are guaranteed non-thenable
   // per ECMA-262 CreateResolvingFunctions step 2.d.
   GotoIf(TaggedIsSmi(value), if_non_thenable);
@@ -150,10 +161,22 @@ TNode<Object> AsyncBuiltinsAssembler::Await(TNode<Context> context,
   // Fast path for non-thenable values: skip creating a wrapper promise and
   // directly enqueue a microtask that will call the resolve handler.
   Label if_non_thenable_fast_path(this), if_thenable_slow_path(this),
-      done(this);
+      done(this), if_record_replay_non_thenable(this, Label::kDeferred);
   TVARIABLE(Object, var_result);
   BranchIfNonThenable(context, value, &if_non_thenable_fast_path,
-                      &if_thenable_slow_path);
+                      &if_thenable_slow_path, &if_record_replay_non_thenable);
+
+  BIND(&if_record_replay_non_thenable);
+  {
+    auto closures = get_closures(native_context);
+    TNode<Object> throwaway =
+        CallRuntime(Runtime::kRecordReplayReportThrowawayPromise,
+                    native_context, value, outer_promise);
+    CallBuiltin(Builtin::kAsyncAwaitNonThenableFastPath, native_context, value,
+                closures.first, throwaway);
+    var_result = UndefinedConstant();
+    Goto(&done);
+  }
 
   BIND(&if_non_thenable_fast_path);
   {
@@ -272,6 +295,13 @@ TNode<Object> AsyncBuiltinsAssembler::Await(TNode<Context> context,
   Goto(&if_instrumentation_done);
   BIND(&if_instrumentation);
   {
+    Label if_program(this);
+    GotoIfNot(RecordReplayOnlyReportsPromises(promiseHookFlags), &if_program);
+    var_throwaway = CallRuntime(Runtime::kRecordReplayReportThrowawayPromise,
+                                native_context, value, outer_promise);
+    Goto(&if_instrumentation_done);
+
+    BIND(&if_program);
     var_throwaway =
         CallRuntime(Runtime::kDebugAsyncFunctionSuspended, native_context,
                     value, outer_promise, var_on_reject.value(), generator);

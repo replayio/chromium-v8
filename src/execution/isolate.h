@@ -1973,6 +1973,11 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
   void UpdatePromiseHookProtector();
   void PromiseHookStateUpdated();
 
+  bool RecordReplayOnlyReportsPromises() const {
+    return promise_hook_flags_ ==
+           PromiseHookFields::kRecordReplayOnlyReportsPromises;
+  }
+
   void AddDetachedContext(DirectHandle<Context> context);
   void CheckDetachedContextsAfterGC();
 
@@ -2419,6 +2424,13 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
     using HasIsolatePromiseHook = HasContextPromiseHook::Next<bool, 1>;
     using HasAsyncEventDelegate = HasIsolatePromiseHook::Next<bool, 1>;
     using IsDebugActive = HasAsyncEventDelegate::Next<bool, 1>;
+    // HasIsolatePromiseHook is only set to report promises to the Replay
+    // dependency graph. The program has no such hook.
+    using RecordReplayForcedIsolatePromiseHook = IsDebugActive::Next<bool, 1>;
+    // The flags when reporting promises is the only reason for any of them.
+    static constexpr uint32_t kRecordReplayOnlyReportsPromises =
+        HasIsolatePromiseHook::kMask |
+        RecordReplayForcedIsolatePromiseHook::kMask;
   };
 
   // Returns true when this isolate contains the shared spaces.

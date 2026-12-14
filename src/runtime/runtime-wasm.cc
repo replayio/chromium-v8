@@ -27,6 +27,7 @@
 #include "src/objects/object-list-macros.h"
 #include "src/objects/objects-inl.h"
 #include "src/objects/property-descriptor.h"
+#include "src/replay/replayio.h"
 #include "src/runtime/runtime-utils.h"
 #include "src/strings/unicode-inl.h"
 #include "src/trap-handler/trap-handler.h"
@@ -1408,6 +1409,11 @@ RUNTIME_FUNCTION(Runtime_WasmSuspended) {
   DirectHandle<JSPromise> awaited_promise(Cast<JSPromise>(args[0]), isolate);
   DirectHandle<WasmSuspenderObject> suspender(
       TrustedCast<WasmSuspenderObject>(args[1]), isolate);
+
+  if (isolate->RecordReplayOnlyReportsPromises()) {
+    return *RecordReplayNewThrowawayCapability(
+        isolate, awaited_promise, isolate->factory()->undefined_value());
+  }
 
   DirectHandle<JSPromise> throwaway =
       isolate->factory()->NewJSPromiseWithoutHook();
