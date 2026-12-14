@@ -3874,6 +3874,13 @@ static void ForEachInstrumentationOp(Isolate* isolate, Handle<Script> script,
       if (!candidate->HasBytecodeArray()) {
         continue;
       }
+      // The top level of a script from ScriptCompiler::CompileFunction never
+      // runs, as only the function it wraps the source in is called. Its
+      // breakpoint would have the function id and offset of that function's
+      // first one.
+      if (script->is_wrapped() && candidate->is_toplevel()) {
+        continue;
+      }
       Handle<BytecodeArray> bytecode_array(candidate->GetBytecodeArray(isolate), isolate);
 
       for (interpreter::BytecodeArrayIterator it(bytecode_array); !it.done();
