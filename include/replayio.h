@@ -123,10 +123,19 @@ V8_EXPORT void RemoveReplayGCPollParticipant(
 class ReplayGCRelease {
  public:
   virtual ~ReplayGCRelease() = default;
+  // The GC and an owner's teardown can both report the same id.
+  void UnlinkOnce() {
+    if (unlinked_) return;
+    unlinked_ = true;
+    Unlink();
+  }
   virtual void Unlink() {}
   virtual void Run() = 0;
   // See DropReplayGCReleaseKeepAlive().
   virtual void DropKeepAlive() {}
+
+ private:
+  bool unlinked_ = false;
 };
 
 // Returns the id to pass to the functions below, or 0 when not recording or
@@ -139,7 +148,8 @@ V8_EXPORT int TrackReplayGCRelease(Isolate* isolate,
 // Can be called from any thread, e.g. a sweeper's.
 V8_EXPORT void NoteReplayGCReleaseCollected(Isolate* isolate, int id);
 // Deletes the release without running it, where the object is deleted, e.g.
-// by its owner.
+// by its owner. Outside a point which replays, the next poll tells the
+// replay which ids the recording canceled.
 V8_EXPORT void UntrackReplayGCRelease(Isolate* isolate, int id);
 // When replaying, lets the release stop keeping its object alive, for a
 // release which no longer needs it. Unlike UntrackReplayGCRelease(), the
