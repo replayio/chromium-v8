@@ -59,8 +59,8 @@ class ReplayIsolateData {
   std::unordered_map<int, std::unique_ptr<ReplayGCRelease>>& gc_releases() {
     return gc_releases_;
   }
-  // While recording, the ids the GC collected which the recording does not
-  // describe yet. Guarded by the mutex, as a sweeper thread can add one.
+  // Collections and cancellations waiting for the next poll. Guarded by
+  // the mutex, as a sweeper thread can report a collection.
   base::Mutex& collected_gc_releases_mutex() {
     return collected_gc_releases_mutex_;
   }

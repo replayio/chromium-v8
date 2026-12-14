@@ -30,6 +30,14 @@ void RecordReplayIds(const char* why, std::vector<int>* ids) {
   recordreplay::RecordReplayBytes(why, ids->data(), ids->size() * sizeof(int));
 }
 
+// Positive ids report collections. A negative id cancels a release without
+// running it, even if the same batch also reports the collection.
+void QueueGCRelease(ReplayIsolateData* data, int id) {
+  base::MutexGuard lock(&data->collected_gc_releases_mutex());
+  data->collected_gc_releases().push_back(id);
+  data->has_collected_gc_releases().store(true, std::memory_order_relaxed);
+}
+
 void TakeCollectedGCReleases(ReplayIsolateData* data, std::vector<int>* ids) {
   // Most polls find nothing. An id a sweeper thread notes after this check is
   // taken by the next poll.
@@ -47,15 +55,22 @@ void RunGCReleases(i::Isolate* isolate, const std::vector<int>& ids) {
   if (ids.empty()) return;
   ReplayIsolateData* data = isolate->replay_data();
   i::HandleScope scope(isolate);
+  auto& releases = data->gc_releases();
+  // Cancel before unlinking anything, regardless of notification order.
   for (int id : ids) {
-    auto it = data->gc_releases().find(id);
-    if (it != data->gc_releases().end() && it->second) it->second->Unlink();
+    if (id < 0) releases.erase(-id);
   }
   for (int id : ids) {
-    auto it = data->gc_releases().find(id);
-    if (it == data->gc_releases().end()) continue;
+    if (id < 0) continue;
+    auto it = releases.find(id);
+    if (it != releases.end() && it->second) it->second->UnlinkOnce();
+  }
+  for (int id : ids) {
+    if (id < 0) continue;
+    auto it = releases.find(id);
+    if (it == releases.end()) continue;
     std::unique_ptr<ReplayGCRelease> release = std::move(it->second);
-    data->gc_releases().erase(it);
+    releases.erase(it);
     // Untracked at a point which does not replay.
     if (release) release->Run();
   }
@@ -172,9 +187,7 @@ void NoteReplayGCReleaseCollected(Isolate* isolate, int id) {
       reinterpret_cast<i::Isolate*>(isolate)->replay_data();
   // Gone once the heap's tear down has started, whose GCs collect everything.
   if (!data) return;
-  base::MutexGuard lock(&data->collected_gc_releases_mutex());
-  data->collected_gc_releases().push_back(id);
-  data->has_collected_gc_releases().store(true, std::memory_order_relaxed);
+  QueueGCRelease(data, id);
 }
 
 void UntrackReplayGCRelease(Isolate* isolate, int id) {
@@ -185,10 +198,12 @@ void UntrackReplayGCRelease(Isolate* isolate, int id) {
   if (!data) return;
   auto it = data->gc_releases().find(id);
   if (it == data->gc_releases().end()) return;
-  // Which polls record anything depends on whether ids are left, so only a
-  // point which replays removes one. Elsewhere only the release goes, and the
-  // id stays until a poll names it or the releases are cleared.
+  // Polls record a value only while ids remain. Keep the id until both
+  // sides can forget it, even if the owner never reports a collection.
   if (!AreEventsAvailable()) {
+    if (it->second && recordreplay::IsRecording()) {
+      QueueGCRelease(data, -id);
+    }
     it->second.reset();
     return;
   }
