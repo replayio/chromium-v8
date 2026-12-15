@@ -6,6 +6,7 @@
 
 #include <algorithm>  // For min
 #include <array>
+#include <atomic>
 #include <cinttypes>
 #include <cmath>      // For isnan.
 #include <cstdio>

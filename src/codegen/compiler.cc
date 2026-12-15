@@ -4005,7 +4005,8 @@ MaybeDirectHandle<SharedFunctionInfo> CompileScriptOnMainThread(
       // Compiling into an existing script (a cached script that lost its
       // top-level function, or a cache hit the replay recompiles).
       RecordReplayInheritCompileFlags(flags, *existing);
-    } else if (gReplaceSourceContentsScriptId && IsMainThread()) {
+    } else if (gReplaceSourceContentsScriptId.load(std::memory_order_relaxed) &&
+               IsMainThread()) {
       // The script replacing the contents of another one is that script. Only
       // the main thread replaces scripts, while other threads keep compiling.
       flags.set_record_replay_ignore(!gReplaceSourceContentsInstrumented);
@@ -4258,7 +4259,7 @@ MaybeDirectHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
     if (recordreplay::IsRecordingOrReplaying("values") &&
         !recordreplay::AreEventsDisallowed() &&
         IsMainThread() &&
-        !gReplaceSourceContentsScriptId) {
+        !gReplaceSourceContentsScriptId.load(std::memory_order_relaxed)) {
       int script_id = v8::UnboundScript::kNoScriptId;
       if (Handle<Script> script;
           recordreplay::IsRecording() && maybe_script.ToHandle(&script)) {
