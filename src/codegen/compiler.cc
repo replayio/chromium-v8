@@ -76,9 +76,9 @@ namespace internal {
 extern MaybeHandle<Script> MaybeGetScript(Isolate* isolate, int script_id);
 extern Handle<Script> GetScript(Isolate* isolate, int script_id);
 
-extern std::atomic<int> gReplaceSourceContentsScriptId;
-extern bool gReplaceSourceContentsInstrumented;
-extern bool gReplaceSourceContentsAssertValues;
+extern thread_local int gReplaceSourceContentsScriptId V8_CONSTINIT;
+extern thread_local bool gReplaceSourceContentsInstrumented V8_CONSTINIT;
+extern thread_local bool gReplaceSourceContentsAssertValues V8_CONSTINIT;
 extern void MarkRecordReplayReplacedScript(int script_id);
 extern void RecordReplaySetWrappedScriptOuterScopeInfo(
     Isolate* isolate, int script_id,
@@ -4005,10 +4005,8 @@ MaybeDirectHandle<SharedFunctionInfo> CompileScriptOnMainThread(
       // Compiling into an existing script (a cached script that lost its
       // top-level function, or a cache hit the replay recompiles).
       RecordReplayInheritCompileFlags(flags, *existing);
-    } else if (gReplaceSourceContentsScriptId.load(std::memory_order_relaxed) &&
-               IsMainThread()) {
-      // The script replacing the contents of another one is that script. Only
-      // the main thread replaces scripts, while other threads keep compiling.
+    } else if (gReplaceSourceContentsScriptId) {
+      // The script replacing the contents of another one is that script.
       flags.set_record_replay_ignore(!gReplaceSourceContentsInstrumented);
       flags.set_record_replay_assert_values(gReplaceSourceContentsAssertValues);
     } else if (natives == EXTENSION_CODE) {
@@ -4259,7 +4257,7 @@ MaybeDirectHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
     if (recordreplay::IsRecordingOrReplaying("values") &&
         !recordreplay::AreEventsDisallowed() &&
         IsMainThread() &&
-        !gReplaceSourceContentsScriptId.load(std::memory_order_relaxed)) {
+        !gReplaceSourceContentsScriptId) {
       int script_id = v8::UnboundScript::kNoScriptId;
       if (Handle<Script> script;
           recordreplay::IsRecording() && maybe_script.ToHandle(&script)) {
@@ -4381,10 +4379,8 @@ MaybeDirectHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
       if (Handle<Script> script; maybe_script.ToHandle(&script)) {
         script_id = script->id();
       }
-      int replaced_script_id =
-          gReplaceSourceContentsScriptId.load(std::memory_order_relaxed);
-      if (replaced_script_id && IsMainThread()) {
-        script_id = replaced_script_id;
+      if (gReplaceSourceContentsScriptId) {
+        script_id = gReplaceSourceContentsScriptId;
       }
 
       UnoptimizedCompileFlags flags =

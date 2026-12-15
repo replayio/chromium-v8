@@ -6,7 +6,6 @@
 
 #include <algorithm>  // For min
 #include <array>
-#include <atomic>
 #include <cinttypes>
 #include <cmath>      // For isnan.
 #include <cstdio>
@@ -2717,14 +2716,14 @@ static const char* RecordReplayReplaceSourceContents(const char* contents);
 
 namespace internal {
 
-// If we are compiling a script while replaying that replaces another one,
-// the ID of the script being replaced. Only the main thread replaces scripts,
-// but other threads compiling meanwhile read this to tell they aren't it.
-std::atomic<int> gReplaceSourceContentsScriptId;
+// If this thread is compiling a script while replaying that replaces another
+// one, the ID of the script being replaced. Only the thread replacing a script
+// sets it, so other threads compiling meanwhile see their own empty copy.
+thread_local int gReplaceSourceContentsScriptId V8_CONSTINIT;
 // The decisions made for the script whose contents are being replaced: the
 // replacing script has its id, so it gets its decisions too.
-bool gReplaceSourceContentsInstrumented;
-bool gReplaceSourceContentsAssertValues;
+thread_local bool gReplaceSourceContentsInstrumented V8_CONSTINIT;
+thread_local bool gReplaceSourceContentsAssertValues V8_CONSTINIT;
 static std::set<int>* gScriptsWithReplacedContents;
 
 void MarkRecordReplayReplacedScript(int script_id) {
