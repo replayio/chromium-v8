@@ -76,9 +76,9 @@ namespace internal {
 extern MaybeHandle<Script> MaybeGetScript(Isolate* isolate, int script_id);
 extern Handle<Script> GetScript(Isolate* isolate, int script_id);
 
-extern int gReplaceSourceContentsScriptId;
-extern bool gReplaceSourceContentsInstrumented;
-extern bool gReplaceSourceContentsAssertValues;
+extern thread_local int gReplaceSourceContentsScriptId V8_CONSTINIT;
+extern thread_local bool gReplaceSourceContentsInstrumented V8_CONSTINIT;
+extern thread_local bool gReplaceSourceContentsAssertValues V8_CONSTINIT;
 extern void MarkRecordReplayReplacedScript(int script_id);
 extern void RecordReplaySetWrappedScriptOuterScopeInfo(
     Isolate* isolate, int script_id,

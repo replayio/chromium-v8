@@ -2716,13 +2716,14 @@ static const char* RecordReplayReplaceSourceContents(const char* contents);
 
 namespace internal {
 
-// If we are compiling a script while replaying that replaces another one,
-// the ID of the script being replaced. Main thread only.
-int gReplaceSourceContentsScriptId;
+// If this thread is compiling a script while replaying that replaces another
+// one, the ID of the script being replaced. Only the thread replacing a script
+// sets it, so other threads compiling meanwhile see their own empty copy.
+thread_local int gReplaceSourceContentsScriptId V8_CONSTINIT;
 // The decisions made for the script whose contents are being replaced: the
 // replacing script has its id, so it gets its decisions too.
-bool gReplaceSourceContentsInstrumented;
-bool gReplaceSourceContentsAssertValues;
+thread_local bool gReplaceSourceContentsInstrumented V8_CONSTINIT;
+thread_local bool gReplaceSourceContentsAssertValues V8_CONSTINIT;
 static std::set<int>* gScriptsWithReplacedContents;
 
 void MarkRecordReplayReplacedScript(int script_id) {
@@ -12830,7 +12831,6 @@ bool gRecordReplayInstrumentationEnabled;
 
 void RecordReplayChangeInstrument(bool enabled) {
   CHECK(!enabled || recordreplay::IsReplaying());
-  gRecordReplayInstrumentationEnabled = enabled;
 
   // The driver only calls this when replaying, at points of its choosing, so
   // nothing here may read or add to what was recorded: like the driver's
@@ -12844,6 +12844,12 @@ void RecordReplayChangeInstrument(bool enabled) {
   // disabled.
   Isolate* isolate = Isolate::Current();
   Deoptimizer::DeoptimizeAll(isolate);
+
+  // Compile jobs read this on background threads. DeoptimizeAll has waited
+  // for this isolate's jobs and dropped their results. Other threads'
+  // isolates compile their scripts without instrumentation, so their jobs
+  // never read it.
+  gRecordReplayInstrumentationEnabled = enabled;
 }
 
 uint64_t gTargetProgress;
@@ -14365,7 +14371,7 @@ ForEachRecordReplaySymbolVoid(LoadRecordReplaySymbolVoid)
   // the main thread must not be recorded. TurboFan and Maglev queue jobs
   // with events disallowed in Compiler::CompileOptimized and CompileOptimizedOSR.
   // Maglev's install interrupt also queues jobs for destruction with
-  // events disallowed while recording. Replay compiles Maglev synchronously.
+  // events disallowed.
   //
   // Sparkplug queues batches with events allowed, so its job would compile
   // on a recorded thread that the collector has to stop.
