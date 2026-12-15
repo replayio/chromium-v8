@@ -4005,8 +4005,9 @@ MaybeDirectHandle<SharedFunctionInfo> CompileScriptOnMainThread(
       // Compiling into an existing script (a cached script that lost its
       // top-level function, or a cache hit the replay recompiles).
       RecordReplayInheritCompileFlags(flags, *existing);
-    } else if (gReplaceSourceContentsScriptId) {
-      // The script replacing the contents of another one is that script.
+    } else if (gReplaceSourceContentsScriptId && IsMainThread()) {
+      // The script replacing the contents of another one is that script. Only
+      // the main thread replaces scripts, while other threads keep compiling.
       flags.set_record_replay_ignore(!gReplaceSourceContentsInstrumented);
       flags.set_record_replay_assert_values(gReplaceSourceContentsAssertValues);
     } else if (natives == EXTENSION_CODE) {

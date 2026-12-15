@@ -12844,7 +12844,9 @@ void RecordReplayChangeInstrument(bool enabled) {
   Deoptimizer::DeoptimizeAll(isolate);
 
   // Compile jobs read this on background threads. DeoptimizeAll has waited
-  // for them and dropped their results, so none is running now.
+  // for this isolate's jobs and dropped their results. Other threads'
+  // isolates compile their scripts without instrumentation, so their jobs
+  // never read it.
   gRecordReplayInstrumentationEnabled = enabled;
 }
 
