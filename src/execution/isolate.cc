@@ -5374,7 +5374,12 @@ void Isolate::Deinit() {
 #endif  // V8_ENABLE_SPARKPLUG
 
 #ifdef V8_ENABLE_MAGLEV
-  delete maglev_concurrent_dispatcher_;
+  {
+    // Cancel the pool job and destroy any compilations left in its queues
+    // under the same conditions as a normal flush.
+    replayio::AutoDisallowEvents disallow("Maglev::TearDown");
+    delete maglev_concurrent_dispatcher_;
+  }
   maglev_concurrent_dispatcher_ = nullptr;
 #endif  // V8_ENABLE_MAGLEV
 

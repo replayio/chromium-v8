@@ -20,6 +20,10 @@
 #include "src/objects/shared-function-info.h"
 #include "src/runtime/runtime-utils.h"
 
+#ifdef V8_ENABLE_MAGLEV
+#include "src/maglev/maglev-concurrent-dispatcher.h"
+#endif  // V8_ENABLE_MAGLEV
+
 #ifdef V8_ENABLE_SPARKPLUG_PLUS
 #include "src/common/code-memory-access.h"
 #endif  // V8_ENABLE_SPARKPLUG_PLUS
@@ -337,6 +341,15 @@ void CompileOptimized(DirectHandle<JSFunction> function, ConcurrencyMode mode,
       function->SetInterruptBudget(isolate, BudgetModification::kRaise);
       return;
     }
+#ifdef V8_ENABLE_MAGLEV
+    // CompileMaglev falls back to the requesting thread when Replay
+    // disables the dispatcher. Reserve stack for that compilation here.
+    if (target_kind == CodeKind::MAGLEV &&
+        recordreplay::IsRecordingOrReplaying() &&
+        !isolate->maglev_concurrent_dispatcher()->is_enabled()) {
+      mode = ConcurrencyMode::kSynchronous;
+    }
+#endif
   }
 
   // Concurrent optimization runs on another thread, thus no additional gap.

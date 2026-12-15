@@ -4,6 +4,7 @@
 
 #include "src/maglev/maglev-concurrent-dispatcher.h"
 
+#include "include/replayio.h"
 #include "src/base/fpu.h"
 #include "src/codegen/compiler.h"
 #include "src/common/synchronization-point-support.h"
@@ -347,9 +348,20 @@ class MaglevConcurrentDispatcher::JobTask final : public v8::JobTask {
 MaglevConcurrentDispatcher::MaglevConcurrentDispatcher(Isolate* isolate)
     : isolate_(isolate) {
   bool enable = v8_flags.concurrent_recompilation && maglev::IsMaglevEnabled();
-  // Replay: Maglev compiles on the thread that asks for it while recording or
-  // replaying, see recordreplay::SetRecordingOrReplaying in api.cc.
-  if (recordreplay::IsRecordingOrReplaying()) enable = false;
+  // Replay can change instrumentation and discard optimized code at a pause,
+  // so it compiles Maglev synchronously. A recording then runs a function in
+  // another tier for a while, and takes the install interrupt at a point the
+  // replay doesn't. Both can change where the real stack limit is hit: tiers
+  // use different frame sizes, and a function entry taking an interrupt
+  // checks the limit from a deeper frame. TurboFan's install interrupt and
+  // the collector's requests already do the same. On the main thread,
+  // Replay's JS frame-depth limit usually throws first. Scripts on other
+  // threads aren't instrumented and have no such limit.
+  if (recordreplay::IsRecordingOrReplaying() &&
+      (recordreplay::IsReplaying() ||
+       !recordreplay::FeatureEnabled("disallow-events", "unordered-tasks"))) {
+    enable = false;
+  }
   if (enable) {
     if (FlagsMightEnableMaglevTracing()) {
       base::OS::PrintError(
@@ -361,6 +373,10 @@ MaglevConcurrentDispatcher::MaglevConcurrentDispatcher(Isolate* isolate)
     TaskPriority priority = v8_flags.concurrent_maglev_high_priority_threads
                                 ? TaskPriority::kUserBlocking
                                 : TaskPriority::kUserVisible;
+    // Chromium chooses the job's locks at creation and its thread group
+    // at each notification. Both must be unordered, including re-posts
+    // after a join and notifications for background destruction.
+    replayio::AutoDisallowEvents disallow("MaglevConcurrentDispatcher");
     job_handle_ = V8::GetCurrentPlatform()->PostJob(
         priority, std::make_unique<JobTask>(this));
     DCHECK(is_enabled());
@@ -385,6 +401,7 @@ void MaglevConcurrentDispatcher::EnqueueJob(
 }
 
 void MaglevConcurrentDispatcher::FinalizeFinishedJobs() {
+  replayio::AutoDisallowEvents disallow("Maglev::FinalizeFinishedJobs");
   HandleScope handle_scope(isolate_);
   while (!outgoing_queue_.IsEmpty()) {
     std::unique_ptr<MaglevCompilationJob> job;
@@ -410,6 +427,7 @@ void MaglevConcurrentDispatcher::FinalizeFinishedJobs() {
 }
 
 void MaglevConcurrentDispatcher::AwaitCompileJobs() {
+  replayio::AutoDisallowEvents disallow("Maglev::AwaitCompileJobs");
   // Use Join to wait until there are no more queued or running jobs.
   {
     AllowGarbageCollection allow_before_parking;
@@ -426,6 +444,7 @@ void MaglevConcurrentDispatcher::AwaitCompileJobs() {
 }
 
 void MaglevConcurrentDispatcher::Flush(BlockingBehavior behavior) {
+  replayio::AutoDisallowEvents disallow("Maglev::Flush");
   while (!incoming_queue_.IsEmpty()) {
     std::unique_ptr<MaglevCompilationJob> job;
     if (incoming_queue_.Dequeue(&job)) {
