@@ -76,7 +76,7 @@ namespace internal {
 extern MaybeHandle<Script> MaybeGetScript(Isolate* isolate, int script_id);
 extern Handle<Script> GetScript(Isolate* isolate, int script_id);
 
-extern int gReplaceSourceContentsScriptId;
+extern std::atomic<int> gReplaceSourceContentsScriptId;
 extern bool gReplaceSourceContentsInstrumented;
 extern bool gReplaceSourceContentsAssertValues;
 extern void MarkRecordReplayReplacedScript(int script_id);
@@ -4380,7 +4380,7 @@ MaybeDirectHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
       if (Handle<Script> script; maybe_script.ToHandle(&script)) {
         script_id = script->id();
       }
-      if (gReplaceSourceContentsScriptId) {
+      if (gReplaceSourceContentsScriptId && IsMainThread()) {
         script_id = gReplaceSourceContentsScriptId;
       }
 
