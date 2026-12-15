@@ -12829,7 +12829,6 @@ bool gRecordReplayInstrumentationEnabled;
 
 void RecordReplayChangeInstrument(bool enabled) {
   CHECK(!enabled || recordreplay::IsReplaying());
-  gRecordReplayInstrumentationEnabled = enabled;
 
   // The driver only calls this when replaying, at points of its choosing, so
   // nothing here may read or add to what was recorded: like the driver's
@@ -12843,6 +12842,10 @@ void RecordReplayChangeInstrument(bool enabled) {
   // disabled.
   Isolate* isolate = Isolate::Current();
   Deoptimizer::DeoptimizeAll(isolate);
+
+  // Compile jobs read this on background threads. DeoptimizeAll has waited
+  // for them and dropped their results, so none is running now.
+  gRecordReplayInstrumentationEnabled = enabled;
 }
 
 uint64_t gTargetProgress;

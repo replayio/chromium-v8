@@ -349,11 +349,11 @@ MaglevConcurrentDispatcher::MaglevConcurrentDispatcher(Isolate* isolate)
     : isolate_(isolate) {
   bool enable = v8_flags.concurrent_recompilation && maglev::IsMaglevEnabled();
   // Replay compiles Maglev on unordered pool threads too, and handles its
-  // jobs as TurboFan's: before a pause changes instrumentation or discards
-  // optimized code, the deoptimizer waits for both dispatchers' running jobs
+  // jobs as TurboFan's: a pause that changes instrumentation or discards
+  // optimized code first waits for both dispatchers' running jobs
   // (Deoptimizer::DeoptimizeAll, DeoptimizeAllOptimizedCodeWithFunction), and
-  // a fork or snapshot stops pool threads mid-job and restores them in the
-  // child.
+  // forks and snapshots stop pool threads at their next check-in with the
+  // replayer, whether or not they are compiling, and resume them later.
   //
   // Jobs finish at other times when recording and replaying, so a function
   // can run in another tier for a while, and take the install interrupt, on
