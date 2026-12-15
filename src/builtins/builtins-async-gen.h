@@ -58,9 +58,12 @@ class AsyncBuiltinsAssembler : public PromiseBuiltinsAssembler {
   // Branches to |if_non_thenable| when |value| is guaranteed not to have a
   // "then" property and no promise hooks/debug are active. Falls through to
   // |if_slow| otherwise. Used to gate fast paths that skip promise/closure
-  // allocation for non-thenable awaited/yielded values.
+  // allocation for non-thenable awaited/yielded values. Branches to
+  // |if_record_replay_non_thenable| instead of |if_non_thenable| when the fast
+  // path has to report the promises it skips to the Replay dependency graph.
   void BranchIfNonThenable(TNode<Context> context, TNode<Object> value,
-                           Label* if_non_thenable, Label* if_slow);
+                           Label* if_non_thenable, Label* if_slow,
+                           Label* if_record_replay_non_thenable);
 
   // Allocates an AsyncResumeTask, stores all fields, and enqueues it on
   // the microtask queue.  Used by both async generator yield and async
@@ -70,6 +73,10 @@ class AsyncBuiltinsAssembler : public PromiseBuiltinsAssembler {
                               TNode<Object> value, int kind);
 
  private:
+  // The part of BranchIfNonThenable that only looks at |value|.
+  void BranchIfNonThenableValue(TNode<Context> context, TNode<Object> value,
+                                Label* if_non_thenable, Label* if_slow);
+
   TNode<Context> AllocateAsyncIteratorValueUnwrapContext(
       TNode<NativeContext> native_context, TNode<Boolean> done);
 };

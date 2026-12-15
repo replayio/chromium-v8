@@ -13,6 +13,12 @@ extern transitioning runtime ThrowNoAccess(implicit context: Context)(): never;
 
 extern transitioning runtime ReportMessageFromMicrotask(
     implicit context: Context)(JSAny): JSAny;
+
+extern runtime RecordReplayReportThrowawayPromise(implicit context: Context)(
+    JSAny, JSAny): PromiseCapability;
+
+extern runtime RecordReplayReportThenableJobShortcut(implicit context: Context)(
+    JSPromise, JSReceiver): void;
 }
 
 // Unsafe functions that should be used very carefully.
@@ -488,7 +494,7 @@ transitioning javascript builtin SetContinuationPreservedEmbedderData(
 transitioning builtin AsyncAwaitNonThenableFastPath(
     implicit context: Context)(value: JSAny,
     onResolve: JSFunction|JSGeneratorObject,
-    throwaway: JSPromise|Undefined): Undefined {
+    throwaway: JSPromise|PromiseCapability|Undefined): Undefined {
   // Extract the handler context from the resolve closure/generator.
   let handlerContext: Context;
   typeswitch (onResolve) {

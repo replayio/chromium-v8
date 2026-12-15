@@ -29,6 +29,7 @@
 #include "src/flags/flags.h"
 #include "src/handles/global-handles-inl.h"
 #include "src/heap/combined-heap.h"
+#include "src/heap/factory-inl.h"
 #include "src/heap/heap-inl.h"  // For NextDebuggingId.
 #include "src/init/bootstrapper.h"
 #include "src/inspector/v8-debugger-agent-impl.h"
@@ -46,6 +47,7 @@
 #include "src/objects/hash-table-inl.h"
 #include "src/objects/js-generator-inl.h"
 #include "src/objects/js-promise-inl.h"
+#include "src/objects/promise-inl.h"
 #include "src/objects/slots.h"
 #include "src/replay/replayio.h"
 #include "src/snapshot/embedded/embedded-data.h"
@@ -5102,6 +5104,12 @@ struct PromiseDependencyGraphData {
 
   // Graph node ID for the point the promise was settled.
   int settled_node_id = 0;
+
+  // For a promise that adopts another one without the temporary promise of
+  // calling its then(), the persistent ID reported for that promise, and
+  // whether the reaction settling this promise is running on its behalf.
+  int skipped_then_promise_id = 0;
+  bool running_skipped_then = false;
 };
 
 typedef std::unordered_map<int32_t, PromiseDependencyGraphData> PromiseDependencyGraphDataMap;
@@ -5141,6 +5149,43 @@ void AddPromiseDependencyGraphAdoption(Isolate* isolate, DirectHandle<Object> pr
   }
 }
 
+// A promise without an object, see RecordReplayNewThrowawayCapability and
+// RecordReplayOnThenableJobShortcut.
+static PromiseDependencyGraphData& NewSkippedPromiseDependencyGraphData() {
+  CHECK(IsMainThread());
+  if (!gPromiseDependencyGraphDataMap) {
+    gPromiseDependencyGraphDataMap = new PromiseDependencyGraphDataMap();
+  }
+  int persistent_id = gNextObjectId++;
+  PromiseDependencyGraphData& data =
+      (*gPromiseDependencyGraphDataMap)[persistent_id];
+  data.persistent_id = persistent_id;
+  return data;
+}
+
+static void ReportNewPromise(PromiseDependencyGraphData& data,
+                             const PromiseDependencyGraphData* parent_data) {
+  CHECK(!data.new_node_id);
+  std::string new_node_str = StringPrintf(
+      "{\"kind\":\"newPromise\",\"persistentId\":%d}", data.persistent_id);
+  data.new_node_id = recordreplay::NewDependencyGraphNode(new_node_str.c_str());
+  if (parent_data && parent_data->new_node_id) {
+    recordreplay::AddDependencyGraphEdge(parent_data->new_node_id,
+                                         data.new_node_id,
+                                         "{\"kind\":\"parentPromise\"}");
+  }
+}
+
+static void ReportPromiseSettled(PromiseDependencyGraphData& data) {
+  if (!data.new_node_id || data.settled_node_id) {
+    return;
+  }
+  data.settled_node_id =
+      recordreplay::NewDependencyGraphNode("{\"kind\":\"promiseSettled\"}");
+  recordreplay::AddDependencyGraphEdge(data.new_node_id, data.settled_node_id,
+                                       "{\"kind\":\"basePromise\"}");
+}
+
 void RecordReplayOnPromiseHook(Isolate* isolate, PromiseHookType type,
                                DirectHandle<JSPromise> promise, DirectHandle<Object> parent) {
   DCHECK(RecordReplayReportsPromises());
@@ -5150,40 +5195,102 @@ void RecordReplayOnPromiseHook(Isolate* isolate, PromiseHookType type,
 
   switch (type) {
     case PromiseHookType::kInit: {
-      CHECK(!data.new_node_id);
-      std::string new_node_str = StringPrintf("{\"kind\":\"newPromise\",\"persistentId\":%d}",
-                                               data.persistent_id);
-      data.new_node_id = recordreplay::NewDependencyGraphNode(new_node_str.c_str());
-      if (!IsUndefined(*parent)) {
-        PromiseDependencyGraphData& parent_data =
-          GetOrCreatePromiseDependencyGraphData(isolate, parent);
-        if (parent_data.new_node_id) {
-          recordreplay::AddDependencyGraphEdge(parent_data.new_node_id, data.new_node_id,
-                                               "{\"kind\":\"parentPromise\"}");
-        }
-      }
+      ReportNewPromise(
+          data, IsUndefined(*parent)
+                    ? nullptr
+                    : &GetOrCreatePromiseDependencyGraphData(isolate, parent));
       break;
     }
     case PromiseHookType::kResolve: {
-      if (!data.new_node_id || data.settled_node_id) {
-        break;
-      }
-      data.settled_node_id =
-        recordreplay::NewDependencyGraphNode("{\"kind\":\"promiseSettled\"}");
-      recordreplay::AddDependencyGraphEdge(data.new_node_id, data.settled_node_id,
-                                           "{\"kind\":\"basePromise\"}");
+      ReportPromiseSettled(data);
       break;
     }
     case PromiseHookType::kBefore: {
+      // The job that adopts a promise has ended by the time this is set, so
+      // this is the reaction that settles {promise}.
+      if (data.skipped_then_promise_id) {
+        data.running_skipped_then = true;
+        recordreplay::BeginDependencyExecution(
+            gPromiseDependencyGraphDataMap->at(data.skipped_then_promise_id)
+                .new_node_id);
+        break;
+      }
       int node_id = data.settled_node_id ? data.settled_node_id : data.new_node_id;
       recordreplay::BeginDependencyExecution(node_id);
       break;
     }
     case PromiseHookType::kAfter: {
+      if (data.running_skipped_then) {
+        ReportPromiseSettled(
+            gPromiseDependencyGraphDataMap->at(data.skipped_then_promise_id));
+        data.skipped_then_promise_id = 0;
+        data.running_skipped_then = false;
+      }
       recordreplay::EndDependencyExecution();
       break;
     }
   }
+}
+
+DirectHandle<PromiseCapability> RecordReplayNewThrowawayCapability(
+    Isolate* isolate, DirectHandle<Object> value,
+    DirectHandle<Object> outer_promise) {
+  DCHECK(RecordReplayReportsPromises());
+  DirectHandle<JSObject> throwaway = isolate->factory()->NewExternal(
+      &gPromiseDependencyGraphDataMap, kFirstExternalTypeTag);
+
+  // Awaiting anything but a promise also skips its wrapper promise.
+  PromiseDependencyGraphData* wrapper_data = nullptr;
+  if (!IsJSPromise(*value)) {
+    wrapper_data = &NewSkippedPromiseDependencyGraphData();
+    ReportNewPromise(*wrapper_data, &GetOrCreatePromiseDependencyGraphData(
+                                        isolate, outer_promise));
+    ReportPromiseSettled(*wrapper_data);
+  }
+  PromiseDependencyGraphData& data =
+      GetOrCreatePromiseDependencyGraphData(isolate, throwaway);
+  ReportNewPromise(data, wrapper_data ? wrapper_data
+                                      : &GetOrCreatePromiseDependencyGraphData(
+                                            isolate, value));
+
+  // Function.prototype, which does nothing when called.
+  DirectHandle<JSFunction> no_op(isolate->native_context()->empty_function(),
+                                 isolate);
+  return isolate->factory()->New<PromiseCapability, AllocationType::kYoung>(
+      throwaway, no_op, no_op);
+}
+
+bool RecordReplayIsThrowaway(Isolate* isolate, Tagged<HeapObject> object) {
+  return IsJSExternalObject(object) &&
+         Cast<JSExternalObject>(object)->value(isolate,
+                                               kExternalObjectValueTagRange) ==
+             &gPromiseDependencyGraphDataMap;
+}
+
+void RecordReplayOnThrowawayHook(Isolate* isolate, PromiseHookType type,
+                                 DirectHandle<JSReceiver> throwaway) {
+  DCHECK(RecordReplayReportsPromises());
+  PromiseDependencyGraphData& data =
+      GetOrCreatePromiseDependencyGraphData(isolate, throwaway);
+  if (type == PromiseHookType::kBefore) {
+    recordreplay::BeginDependencyExecution(data.new_node_id);
+  } else {
+    DCHECK_EQ(type, PromiseHookType::kAfter);
+    // A reaction settles its promise once the handler has returned.
+    ReportPromiseSettled(data);
+    recordreplay::EndDependencyExecution();
+  }
+}
+
+void RecordReplayOnThenableJobShortcut(Isolate* isolate,
+                                       DirectHandle<JSPromise> promise,
+                                       DirectHandle<JSReceiver> thenable) {
+  DCHECK(RecordReplayReportsPromises());
+  PromiseDependencyGraphData& skipped = NewSkippedPromiseDependencyGraphData();
+  ReportNewPromise(skipped,
+                   &GetOrCreatePromiseDependencyGraphData(isolate, thenable));
+  GetOrCreatePromiseDependencyGraphData(isolate, promise)
+      .skipped_then_promise_id = skipped.persistent_id;
 }
 
 }  // namespace internal

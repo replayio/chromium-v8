@@ -4632,6 +4632,13 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
     return NeedsAnyPromiseHooks(PromiseHookFlags());
   }
 
+  // Whether the only reason for a set flag is that promises are reported to the
+  // Replay dependency graph.
+  TNode<BoolT> RecordReplayOnlyReportsPromises(TNode<Uint32T> flags);
+  TNode<BoolT> RecordReplayOnlyReportsPromises() {
+    return RecordReplayOnlyReportsPromises(PromiseHookFlags());
+  }
+
   // for..in helpers
   void CheckPrototypeEnumCache(TNode<JSReceiver> receiver,
                                TNode<Map> receiver_map, Label* if_fast,

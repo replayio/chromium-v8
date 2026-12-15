@@ -604,8 +604,34 @@ TF_BUILTIN(AsyncGeneratorYieldWithAwait, AsyncGeneratorBuiltinsAssembler) {
   // Fast path: for non-thenable values without hooks/debug active, enqueue
   // a specialized AsyncResumeTask instead of going through Await() which
   // allocates closures. This saves ~3 heap allocations per yield.
-  Label slow_path(this), enqueue_resume_task(this);
-  BranchIfNonThenable(context, value, &enqueue_resume_task, &slow_path);
+  Label slow_path(this), enqueue_resume_task(this),
+      record_replay_report(this, Label::kDeferred);
+  BranchIfNonThenable(context, value, &enqueue_resume_task, &slow_path,
+                      &record_replay_report);
+
+  BIND(&record_replay_report);
+  {
+    // An AsyncResumeTask has no room for the throwaway object, so this uses the
+    // closure that does the same. As below, the task gets no embedder data.
+    TNode<NativeContext> native_context = LoadNativeContext(context);
+    TNode<JSFunction> on_resolve = AllocateRootFunctionWithContext(
+        RootIndex::kAsyncGeneratorYieldWithAwaitResolveClosureSharedFun,
+        AllocateAwaitContext(native_context, generator), native_context);
+    TNode<Object> throwaway =
+        CallRuntime(Runtime::kRecordReplayReportThrowawayPromise,
+                    native_context, value, outer_promise);
+#ifdef V8_ENABLE_CONTINUATION_PRESERVED_EMBEDDER_DATA
+    TNode<Object> embedder_data = GetContinuationPreservedEmbedderData();
+    SetContinuationPreservedEmbedderData(UndefinedConstant());
+#endif
+    CallBuiltin(Builtin::kAsyncAwaitNonThenableFastPath, native_context, value,
+                on_resolve, throwaway);
+#ifdef V8_ENABLE_CONTINUATION_PRESERVED_EMBEDDER_DATA
+    SetContinuationPreservedEmbedderData(embedder_data);
+#endif
+    SetGeneratorAwaiting(generator);
+    Return(UndefinedConstant());
+  }
 
   BIND(&enqueue_resume_task);
   {

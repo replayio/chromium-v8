@@ -20169,6 +20169,13 @@ TNode<BoolT> CodeStubAssembler::NeedsAnyPromiseHooks(TNode<Uint32T> flags) {
   return Word32NotEqual(flags, Int32Constant(0));
 }
 
+TNode<BoolT> CodeStubAssembler::RecordReplayOnlyReportsPromises(
+    TNode<Uint32T> flags) {
+  return Word32Equal(
+      flags, Uint32Constant(
+                 Isolate::PromiseHookFields::kRecordReplayOnlyReportsPromises));
+}
+
 TNode<Code> CodeStubAssembler::LoadBuiltin(TNode<Smi> builtin_id) {
   CSA_SBXCHECK(this,
                SmiBelow(builtin_id, SmiConstant(Builtins::kBuiltinCount)));
