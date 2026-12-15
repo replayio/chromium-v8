@@ -14358,7 +14358,7 @@ ForEachRecordReplaySymbolVoid(LoadRecordReplaySymbolVoid)
   // the main thread must not be recorded. TurboFan and Maglev queue jobs
   // with events disallowed in Compiler::CompileOptimized and CompileOptimizedOSR.
   // Maglev's install interrupt also queues jobs for destruction with
-  // events disallowed while recording. Replay compiles Maglev synchronously.
+  // events disallowed.
   //
   // Sparkplug queues batches with events allowed, so its job would compile
   // on a recorded thread that the collector has to stop.

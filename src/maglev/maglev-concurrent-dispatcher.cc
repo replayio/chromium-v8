@@ -348,18 +348,23 @@ class MaglevConcurrentDispatcher::JobTask final : public v8::JobTask {
 MaglevConcurrentDispatcher::MaglevConcurrentDispatcher(Isolate* isolate)
     : isolate_(isolate) {
   bool enable = v8_flags.concurrent_recompilation && maglev::IsMaglevEnabled();
-  // Replay can change instrumentation and discard optimized code at a pause,
-  // so it compiles Maglev synchronously. A recording then runs a function in
-  // another tier for a while, and takes the install interrupt at a point the
-  // replay doesn't. Both can change where the real stack limit is hit: tiers
+  // Replay compiles Maglev on unordered pool threads too, and handles its
+  // jobs as TurboFan's: before a pause changes instrumentation or discards
+  // optimized code, the deoptimizer waits for both dispatchers' running jobs
+  // (Deoptimizer::DeoptimizeAll, DeoptimizeAllOptimizedCodeWithFunction), and
+  // a fork or snapshot stops pool threads mid-job and restores them in the
+  // child.
+  //
+  // Jobs finish at other times when recording and replaying, so a function
+  // can run in another tier for a while, and take the install interrupt, on
+  // one side only. Both can change where the real stack limit is hit: tiers
   // use different frame sizes, and a function entry taking an interrupt
   // checks the limit from a deeper frame. TurboFan's install interrupt and
   // the collector's requests already do the same. On the main thread,
   // Replay's JS frame-depth limit usually throws first. Scripts on other
   // threads aren't instrumented and have no such limit.
   if (recordreplay::IsRecordingOrReplaying() &&
-      (recordreplay::IsReplaying() ||
-       !recordreplay::FeatureEnabled("disallow-events", "unordered-tasks"))) {
+      !recordreplay::FeatureEnabled("disallow-events", "unordered-tasks")) {
     enable = false;
   }
   if (enable) {
