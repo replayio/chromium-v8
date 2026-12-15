@@ -2962,6 +2962,11 @@ OpIndex GraphBuilder::Process(
       return OpIndex::Invalid();
     }
 
+    case IrOpcode::kRecordReplayCheckActivity:
+      __ RecordReplayCheckActivity(Map<Context>(node->InputAt(1)),
+                                   Map<LazyFrameState>(node->InputAt(0)));
+      return OpIndex::Invalid();
+
     // Replay: see BytecodeGraphBuilder::VisitReplayDecJsFrameDepth.
     case IrOpcode::kReplayDecrementJsFrameDepth: {
       V<WordPtr> depth_address = __ ExternalConstant(ExternalReference::Create(

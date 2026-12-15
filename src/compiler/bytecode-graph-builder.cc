@@ -4042,9 +4042,12 @@ void BytecodeGraphBuilder::VisitReplayDecJsFrameDepth() {
 
 void BytecodeGraphBuilder::VisitRecordReplayNotifyActivity() {
   PrepareEagerCheckpoint();
-  const Operator* op = javascript()->CallRuntime(Runtime::kRecordReplayNotifyActivity);
-
-  Node* node = NewNode(op);
+  const int offset = bytecode_iterator().current_offset();
+  Node* frame_state = environment()->Checkpoint(
+      BytecodeOffset(offset), OutputFrameStateCombine::Ignore(),
+      bytecode_analysis().GetOutLivenessFor(offset));
+  Node* node = NewNode(simplified()->RecordReplayCheckActivity(), frame_state,
+                       environment()->Context());
   environment()->RecordAfterState(node, Environment::kAttachFrameState);
 }
 

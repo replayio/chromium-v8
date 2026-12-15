@@ -1351,6 +1351,7 @@ class V8_EXPORT_PRIVATE SimplifiedOperatorBuilder final
   const Operator* DoubleArrayMin();
   const Operator* DoubleArrayMax();
 
+  const Operator* RecordReplayCheckActivity();
   const Operator* IncrementAndCheckProgressCounter();
   const Operator* ReplayDecrementJsFrameDepth();
 

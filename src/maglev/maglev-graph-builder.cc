@@ -16533,7 +16533,7 @@ ReduceResult MaglevGraphBuilder::VisitReplayDecJsFrameDepth() {
 }
 
 ReduceResult MaglevGraphBuilder::VisitRecordReplayNotifyActivity() {
-  RETURN_IF_ABORT(BuildCallRuntime(Runtime::kRecordReplayNotifyActivity, {}));
+  RETURN_IF_ABORT(AddNewNode<RecordReplayCheckActivity>({}));
   return ReduceResult::Done();
 }
 

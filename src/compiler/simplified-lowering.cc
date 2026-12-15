@@ -4892,6 +4892,7 @@ class RepresentationSelector {
         return VisitUnop<T>(node, UseInfo::AnyTagged(),
                             MachineRepresentation::kTagged);
       }
+      case IrOpcode::kRecordReplayCheckActivity:
       case IrOpcode::kIncrementAndCheckProgressCounter:
         // The frame state and the context.
         ProcessInput<T>(node, 0, UseInfo::AnyTagged());

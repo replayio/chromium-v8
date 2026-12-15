@@ -5868,8 +5868,14 @@ class GraphBuildingNodeProcessor {
     // used as a frontend for Turboshaft.
     UNREACHABLE();
   }
-  // Maglev doesn't emit the record/replay nodes when it is used as a frontend
-  // for Turboshaft, see MaglevGraphBuilder::VisitReplayIncJsFrameDepth.
+  maglev::ProcessResult Process(maglev::RecordReplayCheckActivity* node,
+                                const maglev::ProcessingState&) {
+    GET_FRAME_STATE_MAYBE_ABORT(frame_state, node->lazy_deopt_info());
+    __ RecordReplayCheckActivity(native_context(), frame_state);
+    return maglev::ProcessResult::kContinue;
+  }
+  // Maglev doesn't emit the progress and frame depth nodes when used as a
+  // frontend for Turboshaft, see MaglevGraphBuilder::VisitReplayIncJsFrameDepth.
   maglev::ProcessResult Process(
       maglev::RecordReplayIncrementAndCheckProgressCounter*,
       const maglev::ProcessingState&) {

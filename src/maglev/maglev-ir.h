@@ -491,6 +491,7 @@ class ExceptionHandlerInfo;
   V(StoreTrustedPointerFieldWithWriteBarrier) \
   V(HandleNoHeapWritesInterrupt)              \
   V(RecordReplayIncrementAndCheckProgressCounter) \
+  V(RecordReplayCheckActivity)                \
   V(ReplayIncrementAndCheckJsFrameDepth)      \
   V(ReplayDecrementJsFrameDepth)              \
   V(ReduceInterruptBudgetForLoop)             \
@@ -11167,6 +11168,20 @@ class RecordReplayIncrementAndCheckProgressCounter
       OpProperties::LazyDeopt() | OpProperties::NotIdempotent();
 
   int MaxCallStackArgs() const { return 1; }
+  void SetValueLocationConstraints();
+  void GenerateCode(MaglevAssembler*, const ProcessingState&);
+};
+
+class RecordReplayCheckActivity
+    : public FixedInputNodeT<0, RecordReplayCheckActivity> {
+ public:
+  explicit RecordReplayCheckActivity(uint64_t bitfield) : Base(bitfield) {}
+
+  static constexpr OpProperties kProperties =
+      OpProperties::DeferredCall() | OpProperties::LazyDeopt() |
+      OpProperties::NotIdempotent();
+
+  int MaxCallStackArgs() const { return 0; }
   void SetValueLocationConstraints();
   void GenerateCode(MaglevAssembler*, const ProcessingState&);
 };

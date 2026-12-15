@@ -684,6 +684,7 @@ class ExternalReference {
   // mksnapshot), so it has no stable slot in the external reference table.
   // Only for code generated at runtime (Sparkplug, Maglev, TurboFan), which is
   // never serialized.
+  V8_EXPORT_PRIVATE static ExternalReference record_replay_activity_requests();
   V8_EXPORT_PRIVATE static ExternalReference record_replay_progress_counter();
   V8_EXPORT_PRIVATE static ExternalReference record_replay_target_progress();
   V8_EXPORT_PRIVATE static ExternalReference record_replay_check_progress();
