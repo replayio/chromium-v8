@@ -352,9 +352,8 @@ MaglevConcurrentDispatcher::MaglevConcurrentDispatcher(Isolate* isolate)
   // jobs as TurboFan's: a pause that changes instrumentation or discards
   // optimized code first waits for both dispatchers' running jobs
   // (Deoptimizer::DeoptimizeAll, DeoptimizeAllOptimizedCodeWithFunction), and
-  // forks and snapshots stop pool threads at their next check-in with the
-  // replayer while holding none of its locks, whether or not they are
-  // compiling, and resume them later.
+  // forks and snapshots stop pool threads where they check in with the
+  // replayer, whether or not they are compiling, and resume them later.
   //
   // Jobs finish at other times when recording and replaying, so a function
   // can run in another tier for a while, and take the install interrupt, on

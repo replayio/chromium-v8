@@ -4380,8 +4380,10 @@ MaybeDirectHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
       if (Handle<Script> script; maybe_script.ToHandle(&script)) {
         script_id = script->id();
       }
-      if (gReplaceSourceContentsScriptId && IsMainThread()) {
-        script_id = gReplaceSourceContentsScriptId;
+      int replaced_script_id =
+          gReplaceSourceContentsScriptId.load(std::memory_order_relaxed);
+      if (replaced_script_id && IsMainThread()) {
+        script_id = replaced_script_id;
       }
 
       UnoptimizedCompileFlags flags =
