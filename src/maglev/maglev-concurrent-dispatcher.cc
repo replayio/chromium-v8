@@ -354,8 +354,9 @@ MaglevConcurrentDispatcher::MaglevConcurrentDispatcher(Isolate* isolate)
   // replay doesn't. Both can change where the real stack limit is hit: tiers
   // use different frame sizes, and a function entry taking an interrupt
   // checks the limit from a deeper frame. TurboFan's install interrupt and
-  // the collector's requests already do the same. Replay's JS frame-depth
-  // limit usually throws first.
+  // the collector's requests already do the same. On the main thread,
+  // Replay's JS frame-depth limit usually throws first. Scripts on other
+  // threads aren't instrumented and have no such limit.
   if (recordreplay::IsRecordingOrReplaying() &&
       (recordreplay::IsReplaying() ||
        !recordreplay::FeatureEnabled("disallow-events", "unordered-tasks"))) {
