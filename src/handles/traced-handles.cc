@@ -29,6 +29,10 @@ TracedNode::TracedNode(IndexType index, IndexType next_free_index)
     : next_free_index_(next_free_index), index_(index) {
   // TracedNode size should stay within 2 words.
   static_assert(sizeof(TracedNode) <= (2 * kSystemPointerSize));
+  // TracedReferenceBase::IsDropped() reads the flags.
+  static_assert(offsetof(TracedNode, flags_) ==
+                Internals::kTracedNodeFlagsOffset);
+  static_assert(IsDropped::kMask == Internals::kTracedNodeIsDroppedMask);
   DCHECK(!is_in_use());
   DCHECK(!is_in_young_list());
   DCHECK(!is_weak());
@@ -218,7 +222,7 @@ void TracedHandles::Copy(const TracedNode& from_node, Address** to) {
   FullObjectSlot o =
       Create(from_node.raw_object(), reinterpret_cast<Address*>(to),
              TracedReferenceStoreMode::kAssigningStore,
-             TracedReferenceHandling::kDefault);
+             TracedReferenceHandling::kDefault, from_node.is_dropped());
   SetSlotThreadSafe(to, o.location(), std::memory_order_release);
 #ifdef VERIFY_HEAP
   if (v8_flags.verify_heap) {
@@ -545,6 +549,30 @@ void TracedHandles::ComputeWeaknessForYoungObjects() {
 
 namespace {
 
+// For a reference made droppable with IsDroppable::keep_creation_context,
+// instead of releasing the node of a dropped object, points it at the object's
+// creation context, so that the embedder can create a replacement in the same
+// context. The context outlives the object, as it would have if the object had
+// not been dropped. This runs outside major marking (see
+// SupportsClearingWeakNonLiveWrappers()), and the context is old, so the node
+// needs no barrier, and UpdateListOfYoungNodes() takes it off the young list.
+bool KeepCreationContext(TracedNode* node) {
+  if (!node->keeps_creation_context()) {
+    return false;
+  }
+  std::optional<Tagged<NativeContext>> context =
+      Cast<JSReceiver>(node->object())->GetCreationContext();
+  if (!context.has_value()) {
+    return false;
+  }
+  DCHECK(!HeapLayout::InYoungGeneration(context.value()));
+  node->set_raw_object<AccessMode::ATOMIC>(context.value().ptr());
+  node->set_weak(false);
+  node->set_droppable(false);
+  node->set_dropped(true);
+  return true;
+}
+
 class ClearWeaknessProcessor final
     : public ParallelWeakHandlesProcessor<ClearWeaknessProcessor> {
  public:
@@ -574,6 +602,9 @@ class ClearWeaknessProcessor final
       DCHECK(node->is_in_young_list());
 
       const bool should_reset = should_reset_handle_(heap(), node->location());
+      if (should_reset && KeepCreationContext(node)) {
+        continue;
+      }
       if (should_reset) {
         FullObjectSlot slot = node->location();
         bool node_cleared = true;

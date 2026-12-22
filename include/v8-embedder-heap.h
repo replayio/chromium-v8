@@ -33,6 +33,10 @@ class V8_EXPORT EmbedderRootsHandler {
    * Note that the |handle| is different from the handle that the embedder holds
    * for retaining the object. It is up to the embedder to find the original
    * handle via the object or class id.
+   *
+   * Not called for references made droppable with
+   * |TracedReference::IsDroppable::keep_creation_context| whose object has a
+   * creation context (see |TracedReferenceBase::IsDropped()|).
    */
   virtual void ResetRoot(const v8::TracedReference<v8::Value>& handle) = 0;
 
@@ -40,6 +44,7 @@ class V8_EXPORT EmbedderRootsHandler {
    * Similar to |ResetRoot()|, but opportunistic. The function is called in
    * parallel for different handles and as such must be thread-safe. In case,
    * |false| is returned, |ResetRoot()| will be recalled for the same handle.
+   * It is not called for the references |ResetRoot()| is not called for.
    */
   virtual bool TryResetRoot(const v8::TracedReference<v8::Value>& handle) {
     return false;
