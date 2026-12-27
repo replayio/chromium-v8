@@ -3680,9 +3680,20 @@ static Handle<JSObject> NewPlainObject(Isolate* isolate) {
 // Script State
 ////////////////////////////////////////////////////////////////////////////////
 
-// Map ScriptId => Script. We keep all scripts around forever when recording/replaying.
-typedef std::unordered_map<int, Eternal<Value>> ScriptIdMap;
+// Map ScriptId => Script. The replay keeps every script for good, because its
+// pause commands can ask for any source from any point. While recording nothing
+// reads a script once the recorder has been told about it (or, for a script it
+// is never told about, once it is registered), so from then on the recording
+// holds it weakly and it is collected as it would be upstream. Keeping them all
+// runs a page that keeps compiling new scripts out of memory.
+typedef std::unordered_map<int, v8::Global<Value>> ScriptIdMap;
 static ScriptIdMap* gRecordReplayScripts;
+
+static void RecordReplayHoldScriptWeakly(int script_id) {
+  if (recordreplay::IsRecording()) {
+    (*gRecordReplayScripts)[script_id].SetWeak();
+  }
+}
 
 static int GetSourceIdProperty(Isolate* isolate, Handle<Object> obj) {
   Handle<Object> sourceIdStr = GetProperty(isolate, obj, "sourceId");
@@ -3700,6 +3711,9 @@ MaybeHandle<Script> MaybeGetScript(Isolate* isolate, int script_id) {
     return MaybeHandle<Script>();
   }
 
+  if (iter->second.IsEmpty()) {
+    return MaybeHandle<Script>();
+  }
   Local<v8::Value> scriptValue = iter->second.Get((v8::Isolate*)isolate);
   Handle<Object> scriptObj = Utils::OpenHandle(*scriptValue);
   Handle<Script> script(Cast<Script>(*scriptObj), isolate);
@@ -3776,7 +3790,7 @@ void RecordReplaySetWrappedScriptOuterScopeInfo(
     gRecordReplayWrappedScriptOuterScopeInfos =
         new std::unordered_map<int, IndirectHandle<ScopeInfo>>();
   }
-  // Never released, like the scripts in gRecordReplayScripts.
+  // Never released, like the scripts in gRecordReplayScripts when replaying.
   (*gRecordReplayWrappedScriptOuterScopeInfos)[script_id] =
       isolate->global_handles()->Create(*outer_scope_info);
 }
@@ -4545,8 +4559,8 @@ static void RecordReplayRegisterScript(Handle<Script> script) {
 
   Isolate* isolate = Isolate::Current();
 
-  (*gRecordReplayScripts)[script->id()] =
-    Eternal<Value>((v8::Isolate*)isolate, v8::Utils::ToLocal(script));
+  (*gRecordReplayScripts)[script->id()].Reset((v8::Isolate*)isolate,
+                                               v8::Utils::ToLocal(script));
 
   std::string url = RecordReplayScriptURL(*script);
 
@@ -4555,6 +4569,7 @@ static void RecordReplayRegisterScript(Handle<Script> script) {
   // Replay's own scripts are compiled in replay code or with events disallowed,
   // so they aren't instrumented.
   if (!script->record_replay_instrumented()) {
+    RecordReplayHoldScriptWeakly(script->id());
     return;
   }
 
@@ -4572,6 +4587,7 @@ static void RecordReplayRegisterScript(Handle<Script> script) {
   }
 
   RecordReplayAnnounceScript(isolate, script, url);
+  RecordReplayHoldScriptWeakly(script->id());
 }
 
 void RecordReplayRegisterScriptsBeforeFirstCheckpoint() {
@@ -4592,6 +4608,7 @@ void RecordReplayRegisterScriptsBeforeFirstCheckpoint() {
   for (int script_id : *script_ids) {
     Handle<Script> script = GetScript(isolate, script_id);
     RecordReplayAnnounceScript(isolate, script, RecordReplayScriptURL(*script));
+    RecordReplayHoldScriptWeakly(script_id);
   }
 }
 
