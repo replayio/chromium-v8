@@ -4458,6 +4458,7 @@ void RecordReplayDropNewScriptHandlers(v8::Isolate* isolate,
 }
 
 extern "C" void V8RecordReplayGetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context>* cx);
+extern "C" uintptr_t V8RecordReplayGetDefaultContextAddress(v8::Isolate* isolate);
 
 extern "C" void V8RecordReplayContextDestroyed(v8::Isolate* isolate,
                                                Local<v8::Context> context) {
@@ -4469,8 +4470,11 @@ extern "C" void V8RecordReplayContextDestroyed(v8::Isolate* isolate,
       handler.context_destroyed = true;
     }
   }
+  // Contexts can be destroyed before there is a root page.
   Local<v8::Context> root_context;
-  V8RecordReplayGetDefaultContext(isolate, &root_context);
+  if (V8RecordReplayGetDefaultContextAddress(isolate)) {
+    V8RecordReplayGetDefaultContext(isolate, &root_context);
+  }
   RecordReplayDropNewScriptHandlers(isolate, root_context);
 }
 
