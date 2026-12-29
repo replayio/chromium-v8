@@ -4433,8 +4433,50 @@ bool RecordReplayMustNotRunUserFunction(
              Cast<Script>(shared->script()));
 }
 
-typedef std::vector<std::pair<Eternal<Value>*, bool>> NewScriptHandlerVector;
+struct NewScriptHandler {
+  v8::Global<Value> callback;
+  // The context of the root page which added the handler.
+  v8::Global<v8::Context> context;
+  bool disallow_events;
+  bool context_destroyed = false;
+};
+typedef std::vector<NewScriptHandler> NewScriptHandlerVector;
 static NewScriptHandlerVector* gNewScriptHandlers;
+
+// Drops the handlers of root pages which are gone, as each would keep its whole
+// page alive. A page in the back/forward cache isn't gone: once it is restored
+// only its own handlers can fetch for it. The current root page's handlers stay
+// even when its context is destroyed, as commands are handled there until the
+// next root page.
+void RecordReplayDropNewScriptHandlers(v8::Isolate* isolate,
+                                       Local<v8::Context> root_context) {
+  if (gNewScriptHandlers) {
+    std::erase_if(*gNewScriptHandlers, [&](const NewScriptHandler& handler) {
+      return handler.context_destroyed && handler.context != root_context;
+    });
+  }
+}
+
+extern "C" void V8RecordReplayGetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context>* cx);
+extern "C" uintptr_t V8RecordReplayGetDefaultContextAddress(v8::Isolate* isolate);
+
+extern "C" void V8RecordReplayContextDestroyed(v8::Isolate* isolate,
+                                               Local<v8::Context> context) {
+  if (!IsMainThread() || !gNewScriptHandlers) {
+    return;
+  }
+  for (NewScriptHandler& handler : *gNewScriptHandlers) {
+    if (handler.context == context) {
+      handler.context_destroyed = true;
+    }
+  }
+  // Contexts can be destroyed before there is a root page.
+  Local<v8::Context> root_context;
+  if (V8RecordReplayGetDefaultContextAddress(isolate)) {
+    V8RecordReplayGetDefaultContext(isolate, &root_context);
+  }
+  RecordReplayDropNewScriptHandlers(isolate, root_context);
+}
 
 extern "C" void V8RecordReplayEnterReplayCode();
 extern "C" void V8RecordReplayExitReplayCode();
@@ -4495,18 +4537,21 @@ static void RecordReplayAnnounceScript(Isolate* isolate, Handle<Script> script,
   recordreplay::Diagnostic("OnNewSource %s %s", id.get(), kind);
 
   if (gNewScriptHandlers) {
-    for (auto entry : *gNewScriptHandlers) {
-      auto handlerEternalValue = entry.first;
-      auto disallowEvents = entry.second;
-
+    // Handlers run JS, which can add or drop handlers.
+    v8::LocalVector<v8::Value> handlers((v8::Isolate*)isolate);
+    std::vector<bool> handlers_disallow_events;
+    for (const NewScriptHandler& handler : *gNewScriptHandlers) {
+      handlers.push_back(handler.callback.Get((v8::Isolate*)isolate));
+      handlers_disallow_events.push_back(handler.disallow_events);
+    }
+    for (size_t i = 0; i < handlers.size(); i++) {
       AutoMarkReplayCode amrc;
       std::optional<replayio::AutoDisallowEvents> disallow;
-      if (disallowEvents) {
+      if (handlers_disallow_events[i]) {
         disallow.emplace("RecordReplayRegisterScript", (v8::Isolate*)isolate);
       }
 
-      Local<v8::Value> handlerValue = handlerEternalValue->Get((v8::Isolate*)isolate);
-      Handle<Object> handler = Utils::OpenHandle(*handlerValue);
+      Handle<Object> handler = Utils::OpenHandle(*handlers[i]);
 
       // Execution::Call now takes `base::Vector<const DirectHandle<Object>>`
       // instead of `(int argc, Handle<Object>* argv)`, so the args array must be
@@ -4648,9 +4693,8 @@ static InternalCommandCallback gInternalCommandCallbacks[] = {
 };
 
 // Function to invoke on command callbacks which we don't have a C++ implementation for.
-static Eternal<Value>* gCommandCallback;
+static v8::Global<Value>* gCommandCallback;
 
-extern "C" void V8RecordReplayGetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context>* cx);
 std::string RecordReplayContextAddressToken(v8::Isolate* isolate,
                                             uintptr_t ctxAddr, bool includeId);
 extern uint64_t* gProgressCounter;
@@ -4813,7 +4857,7 @@ char* CommandCallback(const char* command, const char* params) {
   return strdup(rvCStr.get());
 }
 
-static Eternal<Value>* gClearPauseDataCallback;
+static v8::Global<Value>* gClearPauseDataCallback;
 
 void ClearPauseDataCallback() {
   CHECK(IsMainThread());
@@ -4855,33 +4899,29 @@ static std::string StringPrintf(const char* format, ...) {
 // When assertions are used we assign an ID to each object that is ever
 // encountered in one, so that we can determine whether consistent objects
 // are used when replaying.
-struct ContextObjectIdMap {
-  v8::Global<v8::Context> context_;
-  v8::Global<v8::Value> object_ids_;
-};
-typedef std::vector<ContextObjectIdMap> ContextObjectIdMapVector;
-static ContextObjectIdMapVector* gRecordReplayObjectIds;
+//
+// The table holds its keys weakly. It belongs to no context, unlike a WeakMap,
+// whose map would keep the native context it was created in alive, and with it
+// a whole page after the page is gone.
+static IndirectHandle<EphemeronHashTable> gRecordReplayObjectIds;
 
-static Local<v8::Value> GetObjectIdMapForContext(v8::Isolate* v8_isolate, Local<v8::Context> cx) {
-  Isolate* isolate = (Isolate*)v8_isolate;
-
-  if (!gRecordReplayObjectIds) {
-    gRecordReplayObjectIds = new ContextObjectIdMapVector();
+static void SetObjectId(Isolate* isolate, Handle<Object> object, int id) {
+  HandleScope scope(isolate);
+  int32_t hash = Object::GetOrCreateHash(*object, isolate).value();
+  Handle<EphemeronHashTable> table =
+      gRecordReplayObjectIds.is_null()
+          ? EphemeronHashTable::New(isolate, 16)
+          : handle(*gRecordReplayObjectIds, isolate);
+  Handle<EphemeronHashTable> new_table = EphemeronHashTable::Put(
+      isolate, table, object, direct_handle(Smi::FromInt(id), isolate), hash);
+  if (!gRecordReplayObjectIds.is_null()) {
+    if (*table == *new_table) return;
+    // As in JSWeakCollection::Set, no slots were recorded for the elements of
+    // the table which is dropped.
+    EphemeronHashTable::FillEntriesWithHoles(table);
+    GlobalHandles::Destroy(gRecordReplayObjectIds.location());
   }
-
-  for (const auto& entry : *gRecordReplayObjectIds) {
-    if (entry.context_ == cx) {
-      return entry.object_ids_.Get(v8_isolate);
-    }
-  }
-
-  Handle<Object> object_ids = isolate->factory()->NewJSWeakMap();
-
-  ContextObjectIdMap new_entry;
-  new_entry.context_.Reset(v8_isolate, cx);
-  new_entry.object_ids_.Reset(v8_isolate, v8::Utils::ToLocal(object_ids));
-  gRecordReplayObjectIds->push_back(std::move(new_entry));
-  return gRecordReplayObjectIds->back().object_ids_.Get(v8_isolate);
+  gRecordReplayObjectIds = isolate->global_handles()->Create(*new_table);
 }
 
 extern bool gRecordReplayAssertTrackedObjects;
@@ -4909,25 +4949,14 @@ int RecordReplayObjectId(v8::Isolate* v8_isolate, v8::Local<v8::Context> cx,
   Isolate* isolate = (Isolate*)v8_isolate;
   Handle<Object> object = Utils::OpenHandle(*v8_object);
 
-  // Look through all weak maps we've created, the object might not be associated
-  // with the current context.
-  if (gRecordReplayObjectIds) {
-    for (const auto& entry : *gRecordReplayObjectIds) {
-      Local<v8::Value> object_ids_val = entry.object_ids_.Get(v8_isolate);
-      Handle<JSWeakMap> object_ids = Cast<JSWeakMap>(Utils::OpenHandle(*object_ids_val));
-
-      Handle<Object> existing(Cast<EphemeronHashTable>(object_ids->table())->Lookup(object), isolate);
-      if (!IsTheHole(*existing)) {
-        v8::Local<v8::Value> id_value = v8::Utils::ToLocal(existing);
-        if (id_value->IsInt32()) {
-          int id = id_value.As<v8::Int32>()->Value();
-          if (gRecordReplayAssertTrackedObjects) {
-            recordreplay::AssertMaybeEventsDisallowed("JS.ReuseObjectId %d",
-                                                      id);
-          }
-          return id;
-        }
+  if (!gRecordReplayObjectIds.is_null()) {
+    Tagged<Object> existing = gRecordReplayObjectIds->Lookup(object);
+    if (IsSmi(existing)) {
+      int id = Smi::ToInt(existing);
+      if (gRecordReplayAssertTrackedObjects) {
+        recordreplay::AssertMaybeEventsDisallowed("JS.ReuseObjectId %d", id);
       }
+      return id;
     }
   }
 
@@ -4941,13 +4970,7 @@ int RecordReplayObjectId(v8::Isolate* v8_isolate, v8::Local<v8::Context> cx,
     recordreplay::AssertMaybeEventsDisallowed("JS.NewObjectId %d", id);
   }
 
-  Local<Value> id_value = v8::Integer::New(v8_isolate, id);
-
-  int32_t hash = Object::GetOrCreateHash(*object, isolate).value();
-
-  Local<v8::Value> object_ids_val = GetObjectIdMapForContext(v8_isolate, cx);
-  Handle<JSWeakMap> object_ids = Cast<JSWeakMap>(Utils::OpenHandle(*object_ids_val));
-  JSWeakCollection::Set(object_ids, object, Utils::OpenHandle(*id_value), hash);
+  SetObjectId(isolate, object, id);
 
   return id;
 }
@@ -5302,7 +5325,10 @@ void FunctionCallbackRecordReplaySetCommandCallback(const FunctionCallbackInfo<V
   CHECK(IsMainThread());
 
   Isolate* v8isolate = callArgs.GetIsolate();
-  i::gCommandCallback = new Eternal<Value>(v8isolate, callArgs[0]);
+  if (!i::gCommandCallback) {
+    i::gCommandCallback = new Global<Value>();
+  }
+  i::gCommandCallback->Reset(v8isolate, callArgs[0]);
 }
 
 void FunctionCallbackRecordReplaySetClearPauseDataCallback(const FunctionCallbackInfo<Value>& callArgs) {
@@ -5310,7 +5336,10 @@ void FunctionCallbackRecordReplaySetClearPauseDataCallback(const FunctionCallbac
   CHECK(IsMainThread());
 
   Isolate* v8isolate = callArgs.GetIsolate();
-  i::gClearPauseDataCallback = new Eternal<Value>(v8isolate, callArgs[0]);
+  if (!i::gClearPauseDataCallback) {
+    i::gClearPauseDataCallback = new Global<Value>();
+  }
+  i::gClearPauseDataCallback->Reset(v8isolate, callArgs[0]);
 }
 
 void FunctionCallbackRecordReplayAddNewScriptHandler(const FunctionCallbackInfo<Value>& callArgs) {
@@ -5318,13 +5347,15 @@ void FunctionCallbackRecordReplayAddNewScriptHandler(const FunctionCallbackInfo<
   CHECK(IsMainThread());
 
   Isolate* v8isolate = callArgs.GetIsolate();
-  auto handler = new Eternal<Value>(v8isolate, callArgs[0]);
   bool disallowEvents = callArgs.Length() >= 2 && callArgs[1]->IsTrue();
 
   if (!i::gNewScriptHandlers) {
     i::gNewScriptHandlers = new i::NewScriptHandlerVector();
   }
-  i::gNewScriptHandlers->emplace_back(handler, disallowEvents);
+  i::gNewScriptHandlers->push_back(
+      {Global<Value>(v8isolate, callArgs[0]),
+       Global<v8::Context>(v8isolate, v8isolate->GetCurrentContext()),
+       disallowEvents});
 }
 
 void FunctionCallbackRecordReplayGetScriptSource(const FunctionCallbackInfo<Value>& callArgs) {

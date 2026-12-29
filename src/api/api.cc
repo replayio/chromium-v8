@@ -13040,11 +13040,20 @@ bool RecordReplayIsMainThreadIsolate(Isolate* isolate) {
   return isolate == gMainThreadIsolate;
 }
 
-static Eternal<v8::Context>* gDefaultContext;
+void RecordReplayDropNewScriptHandlers(v8::Isolate* isolate, v8::Local<v8::Context> root_context);
+
+// The context of the current root page, which registers its own callbacks for
+// the recorder. Contexts of the pages before it may not be kept, because each
+// would keep its whole page alive.
+static Global<v8::Context>* gDefaultContext;
 
 extern "C" void V8RecordReplaySetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context> cx) {
   if (IsMainThread()) {
-    gDefaultContext = new Eternal<v8::Context>(isolate, cx);
+    if (!gDefaultContext) {
+      gDefaultContext = new Global<v8::Context>();
+    }
+    gDefaultContext->Reset(isolate, cx);
+    RecordReplayDropNewScriptHandlers(isolate, cx);
   }
 }
 
