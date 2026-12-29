@@ -4433,15 +4433,45 @@ bool RecordReplayMustNotRunUserFunction(
              Cast<Script>(shared->script()));
 }
 
-// The current root page's handlers, each with whether it runs with events
-// disallowed.
-typedef std::vector<std::pair<v8::Global<Value>, bool>> NewScriptHandlerVector;
+struct NewScriptHandler {
+  v8::Global<Value> callback;
+  // The context of the root page which added the handler.
+  v8::Global<v8::Context> context;
+  bool disallow_events;
+  bool context_destroyed = false;
+};
+typedef std::vector<NewScriptHandler> NewScriptHandlerVector;
 static NewScriptHandlerVector* gNewScriptHandlers;
 
-void RecordReplayClearNewScriptHandlers() {
+// Drops the handlers of root pages which are gone, as each would keep its whole
+// page alive. A page in the back/forward cache isn't gone: once it is restored
+// only its own handlers can fetch for it. The current root page's handlers stay
+// even when its context is destroyed, as commands are handled there until the
+// next root page.
+void RecordReplayDropNewScriptHandlers(v8::Isolate* isolate,
+                                       Local<v8::Context> root_context) {
   if (gNewScriptHandlers) {
-    gNewScriptHandlers->clear();
+    std::erase_if(*gNewScriptHandlers, [&](const NewScriptHandler& handler) {
+      return handler.context_destroyed && handler.context != root_context;
+    });
   }
+}
+
+extern "C" void V8RecordReplayGetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context>* cx);
+
+extern "C" void V8RecordReplayContextDestroyed(v8::Isolate* isolate,
+                                               Local<v8::Context> context) {
+  if (!IsMainThread() || !gNewScriptHandlers) {
+    return;
+  }
+  for (NewScriptHandler& handler : *gNewScriptHandlers) {
+    if (handler.context == context) {
+      handler.context_destroyed = true;
+    }
+  }
+  Local<v8::Context> root_context;
+  V8RecordReplayGetDefaultContext(isolate, &root_context);
+  RecordReplayDropNewScriptHandlers(isolate, root_context);
 }
 
 extern "C" void V8RecordReplayEnterReplayCode();
@@ -4503,15 +4533,21 @@ static void RecordReplayAnnounceScript(Isolate* isolate, Handle<Script> script,
   recordreplay::Diagnostic("OnNewSource %s %s", id.get(), kind);
 
   if (gNewScriptHandlers) {
-    for (const auto& [handler_global, disallowEvents] : *gNewScriptHandlers) {
+    // Handlers run JS, which can add or drop handlers.
+    v8::LocalVector<v8::Value> handlers((v8::Isolate*)isolate);
+    std::vector<bool> handlers_disallow_events;
+    for (const NewScriptHandler& handler : *gNewScriptHandlers) {
+      handlers.push_back(handler.callback.Get((v8::Isolate*)isolate));
+      handlers_disallow_events.push_back(handler.disallow_events);
+    }
+    for (size_t i = 0; i < handlers.size(); i++) {
       AutoMarkReplayCode amrc;
       std::optional<replayio::AutoDisallowEvents> disallow;
-      if (disallowEvents) {
+      if (handlers_disallow_events[i]) {
         disallow.emplace("RecordReplayRegisterScript", (v8::Isolate*)isolate);
       }
 
-      Local<v8::Value> handlerValue = handler_global.Get((v8::Isolate*)isolate);
-      Handle<Object> handler = Utils::OpenHandle(*handlerValue);
+      Handle<Object> handler = Utils::OpenHandle(*handlers[i]);
 
       // Execution::Call now takes `base::Vector<const DirectHandle<Object>>`
       // instead of `(int argc, Handle<Object>* argv)`, so the args array must be
@@ -4655,7 +4691,6 @@ static InternalCommandCallback gInternalCommandCallbacks[] = {
 // Function to invoke on command callbacks which we don't have a C++ implementation for.
 static v8::Global<Value>* gCommandCallback;
 
-extern "C" void V8RecordReplayGetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context>* cx);
 std::string RecordReplayContextAddressToken(v8::Isolate* isolate,
                                             uintptr_t ctxAddr, bool includeId);
 extern uint64_t* gProgressCounter;
@@ -5313,8 +5348,10 @@ void FunctionCallbackRecordReplayAddNewScriptHandler(const FunctionCallbackInfo<
   if (!i::gNewScriptHandlers) {
     i::gNewScriptHandlers = new i::NewScriptHandlerVector();
   }
-  i::gNewScriptHandlers->emplace_back(Global<Value>(v8isolate, callArgs[0]),
-                                      disallowEvents);
+  i::gNewScriptHandlers->push_back(
+      {Global<Value>(v8isolate, callArgs[0]),
+       Global<v8::Context>(v8isolate, v8isolate->GetCurrentContext()),
+       disallowEvents});
 }
 
 void FunctionCallbackRecordReplayGetScriptSource(const FunctionCallbackInfo<Value>& callArgs) {

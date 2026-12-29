@@ -13040,11 +13040,11 @@ bool RecordReplayIsMainThreadIsolate(Isolate* isolate) {
   return isolate == gMainThreadIsolate;
 }
 
-void RecordReplayClearNewScriptHandlers();
+void RecordReplayDropNewScriptHandlers(v8::Isolate* isolate, v8::Local<v8::Context> root_context);
 
 // The context of the current root page, which registers its own callbacks for
-// the recorder. Neither the context nor the callbacks of the pages before it
-// may be kept, because each would keep its whole page alive.
+// the recorder. Contexts of the pages before it may not be kept, because each
+// would keep its whole page alive.
 static Global<v8::Context>* gDefaultContext;
 
 extern "C" void V8RecordReplaySetDefaultContext(v8::Isolate* isolate, v8::Local<v8::Context> cx) {
@@ -13053,7 +13053,7 @@ extern "C" void V8RecordReplaySetDefaultContext(v8::Isolate* isolate, v8::Local<
       gDefaultContext = new Global<v8::Context>();
     }
     gDefaultContext->Reset(isolate, cx);
-    RecordReplayClearNewScriptHandlers();
+    RecordReplayDropNewScriptHandlers(isolate, cx);
   }
 }
 
